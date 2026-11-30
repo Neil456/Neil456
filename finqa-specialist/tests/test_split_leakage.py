@@ -90,3 +90,21 @@ def test_percent_golds_are_fractions():
         assert match(ParsedAnswer("x", pct / 100, False), r["answer"])  # "0.654" accepted
     tq = [r for r in load("tatqa_dev") if r["scale"] == "percent"]
     assert tq and all(abs(r["answer"]) < 50 for r in tq)
+
+
+def test_label_corrections_consistent():
+    """Blind dev label audit: every audited id is a dev id, verdicts valid, official file untouched."""
+    corr_p = ROOT / "data/labels/finqa_dev_corrections.jsonl"
+    if not corr_p.exists():
+        pytest.skip("no corrections file")
+    corr = [json.loads(l) for l in open(corr_p)]
+    dev = {r["id"]: r for r in load("finqa_dev")}
+    assert corr and all(c["id"] in dev for c in corr)
+    assert all(c["verdict"] in ("exe_ans_correct", "corrected", "ambiguous") for c in corr)
+    assert all(c["corrected_value"] is not None for c in corr if c["verdict"] == "corrected")
+    assert not any(r["meta"].get("label_corrected") for r in dev.values())  # official labels unchanged
+    cp = P / "finqa_dev_corrected.jsonl"
+    if cp.exists():
+        fixed = {json.loads(l)["id"] for l in open(cp)}
+        amb = {c["id"] for c in corr if c["verdict"] == "ambiguous"}
+        assert not fixed & amb and len(fixed) == len(dev) - len(amb)

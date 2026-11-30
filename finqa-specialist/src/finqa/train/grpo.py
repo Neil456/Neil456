@@ -49,6 +49,9 @@ def main():
     rows = []
     for f in cfg["train_files"]:
         rows += [r for r in load_jsonl(f) if r["split"] == "train" and not r["meta"].get("leak_doc")]
+    if cfg.get("exclude_ids_file"):  # e.g. data/labels/finqa_train_flagged_ids.txt (inconsistent labels)
+        bad = set(l.strip() for l in open(cfg["exclude_ids_file"]) if l.strip())
+        rows = [r for r in rows if r["id"] not in bad]
     rows.sort(key=lambda r: r["id"])
     random.Random(cfg.get("seed", 0)).shuffle(rows)
     rows = rows[cfg.get("skip_first", 0):]  # e.g. skip the examples the SFT init adapter was trained on

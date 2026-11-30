@@ -43,6 +43,10 @@ def build_examples(cfg: dict, tok) -> tuple[list[dict], dict]:
     rows = [r for r in rows if r["split"] == "train" and r.get("program") and r["meta"].get("program_verified", True)
             and not r["meta"].get("leak_doc") and not r["meta"].get("leak_table")]
     st["usable_verified_no_leak"] = len(rows)
+    if cfg.get("exclude_ids_file"):  # e.g. data/labels/finqa_train_flagged_ids.txt (inconsistent labels)
+        bad = set(l.strip() for l in open(cfg["exclude_ids_file"]) if l.strip())
+        rows = [r for r in rows if r["id"] not in bad]
+        st["after_label_filter"] = len(rows)
     if cfg.get("mix"):
         # per-source counts, each source shuffled with the same seed as a single-source run, so the
         # FinQA part of a mixed run is a prefix (subset) of the FinQA-only run's selection.

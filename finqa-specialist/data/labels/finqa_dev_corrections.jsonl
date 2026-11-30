@@ -1,0 +1,80 @@
+{"id": "finqa:ABMD/2006/page_75.pdf-1", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "Decline 2007 (1703) to 2008 (1371) = 332 = 19.5% of 1703; 25% answer wrong.", "reviewer": "subagent-0"}
+{"id": "finqa:AES/2016/page_191.pdf-3", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "Settlements negative; average -11.33; answer text is magnitude.", "reviewer": "subagent-1"}
+{"id": "finqa:PM/2015/page_85.pdf-1", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "29.5 to 28.5 = -3.39%; answer text drops sign.", "reviewer": "subagent-2"}
+{"id": "finqa:PM/2015/page_127.pdf-4", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "Average of -6129, -3929, -2207 = -4088.33; answer_text -6806 is wrong.", "reviewer": "subagent-3"}
+{"id": "finqa:GIS/2019/page_37.pdf-3", "verdict": "corrected", "corrected_value": -0.032, "reason": "Question asks percentage change: (484-500)/500 = -3.2%; program only subtracted.", "reviewer": "subagent-0"}
+{"id": "finqa:STT/2008/page_83.pdf-2", "verdict": "ambiguous", "corrected_value": null, "reason": "exe 1.25 does not answer 'percent higher'; two readings (0.44 or 0.636); duplicated headers.", "reviewer": "subagent-1"}
+{"id": "finqa:CDNS/2012/page_30.pdf-4", "verdict": "corrected", "corrected_value": -0.4097, "reason": "Index 100 to 59.03: ROI -40.97%; program divides by 1000.", "reviewer": "subagent-2"}
+{"id": "finqa:ABMD/2009/page_88.pdf-1", "verdict": "corrected", "corrected_value": 16750000, "reason": "Sum of three payments 5583333+5583333+5583334 = 16,750,000; program tripled 5583334 (16,750,002), tiny error; answer_text wrong.", "reviewer": "subagent-3"}
+{"id": "finqa:ILMN/2007/page_78.pdf-4", "verdict": "corrected", "corrected_value": 9.7, "reason": "$50 million / 5,154,639 shares = $9.70 per share; program did not convert millions.", "reviewer": "subagent-0"}
+{"id": "finqa:AES/2016/page_191.pdf-2", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "(369-373)/373 = -0.0107; -1% rounded.", "reviewer": "subagent-1"}
+{"id": "finqa:CB/2010/page_200.pdf-3", "verdict": "corrected", "corrected_value": 708716.67, "reason": "(256868+1230881+638401)/3 = 708716.67; program adds 3 and divides by 2.", "reviewer": "subagent-2"}
+{"id": "finqa:LMT/2013/page_74.pdf-1", "verdict": "corrected", "corrected_value": 331.6, "reason": "(326.5+328.4+339.9)/3 = 331.6; program wrongly adds a constant before dividing.", "reviewer": "subagent-3"}
+{"id": "finqa:APD/2016/page_57.pdf-2", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "(79.3-137.5)/137.5 = -42.3%; answer text drops the sign.", "reviewer": "subagent-0"}
+{"id": "finqa:LMT/2015/page_56.pdf-3", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "(17400+20300+21400)/3 = 19700; 197000 typo.", "reviewer": "subagent-1"}
+{"id": "finqa:INTC/2013/page_33.pdf-2", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "240/52708 = 0.455%; 0.5% rounded.", "reviewer": "subagent-2"}
+{"id": "finqa:AES/2016/page_191.pdf-1", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "(373-394)/394 = -0.0533; answer_text -5% is just rounded.", "reviewer": "subagent-3"}
+{"id": "finqa:PPG/2011/page_70.pdf-1", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "Same growth rate applied gives 24.92 (standard FinQA reading); answer text empty.", "reviewer": "subagent-0"}
+{"id": "finqa:UNP/2006/page_37.pdf-2", "verdict": "corrected", "corrected_value": 0.4273, "reason": "3200/2242-1 = 0.4273; program mixes billions and millions.", "reviewer": "subagent-1"}
+{"id": "finqa:PPG/2011/page_70.pdf-2", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "Max match 3% to 4.5% of pay: +1.5; 1% wrong.", "reviewer": "subagent-2"}
+{"id": "finqa:C/2017/page_328.pdf-4", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "(188.9-153.9)/153.9 = 0.2274; answer_text is empty.", "reviewer": "subagent-3"}
+{"id": "finqa:C/2017/page_328.pdf-3", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "93.5% - 130.9% = -37.4 points; answer text empty.", "reviewer": "subagent-0"}
+{"id": "finqa:ETR/2011/page_324.pdf-4", "verdict": "corrected", "corrected_value": 4.6875, "reason": "$250M x 1.875% = $4.6875M; program subtracts the rate.", "reviewer": "subagent-1"}
+{"id": "finqa:MSI/2006/page_61.pdf-4", "verdict": "corrected", "corrected_value": 232, "reason": "(241+250+205)/3 = 232; program adds 3 and divides by 2.", "reviewer": "subagent-2"}
+{"id": "finqa:BDX/2019/page_45.pdf-1", "verdict": "ambiguous", "corrected_value": null, "reason": "Total capital includes equity, deferred tax liabilities and debt; equity share cannot be isolated; both labels wrong.", "reviewer": "subagent-3"}
+{"id": "finqa:UNP/2013/page_54.pdf-2", "verdict": "corrected", "corrected_value": 0.0956, "reason": "Mexico revenue $2.1 billion = 2100 million; 2100/21963 = 9.56%; program mixed units.", "reviewer": "subagent-0"}
+{"id": "finqa:AWK/2013/page_132.pdf-4", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "7367 + (-5974) = 1393; answer text empty.", "reviewer": "subagent-1"}
+{"id": "finqa:APD/2018/page_59.pdf-1", "verdict": "corrected", "corrected_value": 8327.6, "reason": "4273.1 x 1.069^10 = 8327.6; program exponent step broken.", "reviewer": "subagent-2"}
+{"id": "finqa:ETR/2002/page_24.pdf-2", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "3955/29953 = 0.132; answer_text is garbled table text.", "reviewer": "subagent-3"}
+{"id": "finqa:PKG/2009/page_65.pdf-2", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "1486/44572 = 3.33%; 3% answer rounded.", "reviewer": "subagent-0"}
+{"id": "finqa:AMT/2008/page_32.pdf-2", "verdict": "corrected", "corrected_value": 11456267981.45, "reason": "397,097,677 shares x $28.85; program divides instead of multiplying.", "reviewer": "subagent-1"}
+{"id": "finqa:CDNS/2018/page_31.pdf-1", "verdict": "corrected", "corrected_value": 17020.31, "reason": "Index 110.28 to 129.05: 100000 x (129.05/110.28 - 1) = 17020; program treats start as 100.", "reviewer": "subagent-2"}
+{"id": "finqa:AES/2003/page_52.pdf-1", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "January-March 2003 sales: 495+59+30+29 = 613; answer_text is empty.", "reviewer": "subagent-3"}
+{"id": "finqa:CME/2010/page_42.pdf-1", "verdict": "corrected", "corrected_value": 2039, "reason": "Lease expires 2022 with 7- and 10-year options: 2039; program added 9.", "reviewer": "subagent-0"}
+{"id": "finqa:LMT/2010/page_42.pdf-1", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "(820-852)/852 = -0.0376; -4% rounded.", "reviewer": "subagent-1"}
+{"id": "finqa:JPM/2013/page_209.pdf-3", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "85744 - 76162 = 9582; answer text empty.", "reviewer": "subagent-2"}
+{"id": "finqa:UNP/2011/page_21.pdf-2", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "15,340,810 x 96.08 = 1,473,945,024.8; answer_text has a misplaced digit/magnitude.", "reviewer": "subagent-3"}
+{"id": "finqa:PM/2018/page_24.pdf-1", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "$100 to $97.90: ROI -2.1%; answer text drops the sign.", "reviewer": "subagent-0"}
+{"id": "finqa:IPG/2015/page_48.pdf-3", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "34.7-(-33.7) = 68.4; 78.4 arithmetic error.", "reviewer": "subagent-1"}
+{"id": "finqa:AMT/2005/page_85.pdf-2", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "162153/3613429 = 4.49%; 4% rounded.", "reviewer": "subagent-2"}
+{"id": "finqa:ETR/2011/page_341.pdf-2", "verdict": "ambiguous", "corrected_value": null, "reason": "Excerpt only has 2009-2010 net revenue; no 2011 data; program returns a level, not a percentage.", "reviewer": "subagent-3"}
+{"id": "finqa:IPG/2008/page_93.pdf-3", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "(76.7-75.6)/76.7 = 1.434%; 1.56% answer unsupported.", "reviewer": "subagent-0"}
+{"id": "finqa:KHC/2016/page_23.pdf-2", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "4/87 = 0.046; answer text empty.", "reviewer": "subagent-1"}
+{"id": "finqa:ETR/2015/page_131.pdf-4", "verdict": "corrected", "corrected_value": 916, "reason": "7 x 108 + 8 x 20 = 916 million; program adds counts.", "reviewer": "subagent-2"}
+{"id": "finqa:VRTX/2003/page_71.pdf-2", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "125/22203 = 0.00563; answer_text 0.6% is rounded.", "reviewer": "subagent-3"}
+{"id": "finqa:LMT/2012/page_47.pdf-4", "verdict": "corrected", "corrected_value": 1058.67, "reason": "(1083+1063+1030)/3 = 1058.67; program adds 3 and divides by 2.", "reviewer": "subagent-0"}
+{"id": "finqa:STT/2011/page_83.pdf-3", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "(99832-81881)/81881 = 0.2192; 15.8% wrong.", "reviewer": "subagent-1"}
+{"id": "finqa:AON/2010/page_115.pdf-3", "verdict": "ambiguous", "corrected_value": null, "reason": "Unclear question; -12.5% vs 5.7% both plausible.", "reviewer": "subagent-2"}
+{"id": "finqa:PM/2017/page_38.pdf-4", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "(11503-10815)/10815 = 0.0636; answer_text 6% is rounded.", "reviewer": "subagent-3"}
+{"id": "finqa:AES/2017/page_175.pdf-2", "verdict": "corrected", "corrected_value": 28, "reason": "Net interest expense = 36 - 8 = 28; program sign gives net income.", "reviewer": "subagent-0"}
+{"id": "finqa:AON/2010/page_115.pdf-1", "verdict": "corrected", "corrected_value": 218.67, "reason": "(221+209+226)/3 = 218.67; program adds 3 and divides by 2.", "reviewer": "subagent-1"}
+{"id": "finqa:CDNS/2006/page_30.pdf-4", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "-20.04% - 35.03% = -55.07%; answer text drops sign.", "reviewer": "subagent-2"}
+{"id": "finqa:AMT/2012/page_125.pdf-1", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "Final purchase price $173.2M / 962 sites = $180,042 per tower; answer_text unsupported.", "reviewer": "subagent-3"}
+{"id": "finqa:PNC/2009/page_41.pdf-2", "verdict": "corrected", "corrected_value": 0.0198, "reason": "$107 million / $5.4 billion = 1.98%; program skipped unit conversion.", "reviewer": "subagent-0"}
+{"id": "finqa:JPM/2007/page_157.pdf-1", "verdict": "corrected", "corrected_value": 0.1439, "reason": "(8632-7546)/7546 = 0.1439; program multiplies instead of subtracting.", "reviewer": "subagent-1"}
+{"id": "finqa:LLY/2018/page_63.pdf-2", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "(506.5-488.8)/488.8 = 3.62%; 4% rounded.", "reviewer": "subagent-2"}
+{"id": "finqa:CB/2010/page_88.pdf-1", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "(503-814)/814 = -0.382; answer_text gives the magnitude without the sign.", "reviewer": "subagent-3"}
+{"id": "finqa:GS/2013/page_152.pdf-3", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "(150-233+160)/3 = 25.67; 29 answer wrong.", "reviewer": "subagent-0"}
+{"id": "finqa:VTR/2007/page_47.pdf-2", "verdict": "ambiguous", "corrected_value": null, "reason": "Only the Feb 15 2008 share count is given; Dec 31 2007 cannot be derived (subtracting December repurchases is not valid).", "reviewer": "main-session"}
+{"id": "finqa:ETR/2011/page_324.pdf-3", "verdict": "ambiguous", "corrected_value": null, "reason": "Question asks millions but table is in thousands (avg 11378.75 thousand = 11.38 million); units ambiguous. Changed from 'corrected' after main-session spot check.", "reviewer": "subagent-1+2, overridden by main-session"}
+{"id": "finqa:MSI/2006/page_61.pdf-2", "verdict": "ambiguous", "corrected_value": null, "reason": "Table has no 2004 lease obligation; year in question wrong; program nonsense.", "reviewer": "subagent-3"}
+{"id": "finqa:TROW/2010/page_22.pdf-3", "verdict": "ambiguous", "corrected_value": null, "reason": "Could be 1.3 percentage points or 3.4% relative decrease; 1.2% matches neither.", "reviewer": "subagent-0"}
+{"id": "finqa:HIG/2011/page_188.pdf-1", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "(24-58)/58 = -0.586; answer text drops the sign.", "reviewer": "main-session"}
+{"id": "finqa:RE/2017/page_159.pdf-1", "verdict": "corrected", "corrected_value": 0.3616, "reason": "(4000000-2553473)/4000000 = 0.3616 (two reviewers agree); program stops before dividing.", "reviewer": "subagent-2"}
+{"id": "finqa:FBHS/2017/page_76.pdf-2", "verdict": "corrected", "corrected_value": 0.0535, "reason": "(1507.6-1431.1)/1431.1 = 0.0535; program gives only the difference.", "reviewer": "subagent-3"}
+{"id": "finqa:SLB/2012/page_44.pdf-4", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "(6.8-6.1)/6.1 = 11.5%; answer text empty.", "reviewer": "subagent-0"}
+{"id": "finqa:AAPL/2014/page_38.pdf-1", "verdict": "corrected", "corrected_value": 2014, "reason": "Question asks for the year, not the amount; the highest balance is in 2014.", "reviewer": "main-session"}
+{"id": "finqa:LMT/2016/page_48.pdf-2", "verdict": "corrected", "corrected_value": 40.73, "reason": "2240M increases vs 55M offset = 40.73 (two reviewers agree); program mixes units, uses 550.", "reviewer": "subagent-2"}
+{"id": "finqa:ETR/2011/page_376.pdf-3", "verdict": "corrected", "corrected_value": 29542.3, "reason": "$21.3M / 721 GWh = $29,542 per GWh; program subtracts instead of multiplying by 1e6.", "reviewer": "subagent-3"}
+{"id": "finqa:JPM/2007/page_147.pdf-1", "verdict": "corrected", "corrected_value": 0.0206, "reason": "412 / 20048 = 2.06%; program added instead of dividing.", "reviewer": "subagent-0"}
+{"id": "finqa:IP/2007/page_75.pdf-2", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "136/2089 = 0.0651; 7% is rounded.", "reviewer": "main-session"}
+{"id": "finqa:DRE/2007/page_59.pdf-3", "verdict": "corrected", "corrected_value": 0.7369, "reason": "66.1/89.7 = 0.7369 (two reviewers agree); program multiplies.", "reviewer": "subagent-2"}
+{"id": "finqa:UAA/2016/page_52.pdf-3", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "3122/408547 = 0.00764; answer_text 1% is rounded.", "reviewer": "subagent-3"}
+{"id": "finqa:IPG/2008/page_21.pdf-2", "verdict": "corrected", "corrected_value": 243574, "reason": "47022 shares x $5.18 = $243,574; program subtracted price from share count.", "reviewer": "subagent-0"}
+{"id": "finqa:CMCSA/2015/page_64.pdf-3", "verdict": "corrected", "corrected_value": 317.67, "reason": "(81+296+576)/3 = 317.67; program adds 3 and divides by 2.", "reviewer": "main-session"}
+{"id": "finqa:AAP/2012/page_12.pdf-3", "verdict": "corrected", "corrected_value": 101, "reason": "(116+95+110+75+109)/5 = 101 (two reviewers agree); program averages two years.", "reviewer": "subagent-2"}
+{"id": "finqa:UNP/2014/page_75.pdf-2", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "(2.4-2.3)/2.3 = 0.0435; answer_text 4% is rounded.", "reviewer": "subagent-3"}
+{"id": "finqa:IP/2012/page_93.pdf-4", "verdict": "corrected", "corrected_value": 215.33, "reason": "(231+205+210)/3 = 215.33; program adds 3 and divides by 2.", "reviewer": "subagent-0"}
+{"id": "finqa:IP/2005/page_19.pdf-3", "verdict": "corrected", "corrected_value": 1899, "reason": "(1923+2040+1734)/3 = 1899; program adds 3 and divides by 2.", "reviewer": "main-session"}
+{"id": "finqa:UNP/2015/page_35.pdf-2", "verdict": "exe_ans_correct", "corrected_value": null, "reason": "(7344-7385)/7385 = -0.56%; -1% rounded (two reviewers agree).", "reviewer": "subagent-2"}
+{"id": "finqa:IP/2005/page_35.pdf-3", "verdict": "corrected", "corrected_value": 0.735, "reason": "$2.4 billion = 2400 million; 2400/3264 = 0.735; program mixed billions with millions.", "reviewer": "subagent-3"}

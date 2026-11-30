@@ -132,6 +132,30 @@ model; the primary metric was not loosened.
 **Caveats.** One seed, one epoch; GPU decoding used batch 8 (identical for base and SFT); the fine-tuned adapter was
 not retrieved (instance destroyed after results; ~200 MB adapter can be regenerated with the same command, ~$1).
 
+### 4.3 FinQA dev label audit (blind) and corrected-label scores
+All 80 dev items whose two official labels disagree materially (68) or whose answer text is empty (12) were re-solved
+from the document **without access to any model outputs** (four reviewer sub-agents + six items and a spot check by the
+main session; two reviewers overlapped on six items and agreed on all six). Verdicts: **39 official labels confirmed,
+33 corrected, 8 ambiguous** (excluded). The 72 rounding-only disagreements were left unchanged. Typical official errors:
+programs that average three numbers as `add(a,b), add(c,#0), add(#1, const_3), divide(#2, const_2)`, billions/millions
+mix-ups, missing final division, and a "which year" question whose gold is an amount. Corrections with reasons:
+`data/labels/finqa_dev_corrections.jsonl`; corrected set: `data/processed/finqa_dev_corrected.jsonl` (875 items).
+Official labels and official scores are unchanged; all numbers elsewhere in this report use official labels.
+
+| run (FinQA dev) | raw, official (883) | raw, corrected (875) | prog, official | prog, corrected |
+|---|---|---|---|---|
+| Qwen3.5-9B base | 61.7 | 64.1 | 41.6 | 43.8 |
+| **Qwen3.5-9B SFT** | **76.0** | **78.9** | **77.7** | **80.5** |
+| Qwen3.8-27B 4-bit base | 75.0 | 77.8 | 45.0 | 46.5 |
+| 9B SFT, 1,600 FinQA (ablation A) | 74.9 | 77.5 | 75.5 | 78.1 |
+| 9B SFT, 1,200 FinQA + 400 synthetic (B) | 73.6 | 76.1 | 74.6 | 76.8 |
+
+Every model gains ~2–3 points and every ranking/difference is unchanged (SFT vs base ≈ +14.8; SFT vs 27B ≈ +1.1),
+so the conclusions do not depend on the label noise. Full table: `results/label_audit_rescore.md`.
+**Training labels:** 563 of 6,194 train items (9.1%) have materially inconsistent labels; their ids are in
+`data/labels/finqa_train_flagged_ids.txt` and can be excluded from future SFT/RL with `exclude_ids_file:` in the
+config (the runs reported here did not exclude them). The FinQA test split was not audited (still held out).
+
 ### 4.2 Qwen3.5-0.8B LoRA on CPU (proxy)
 Recipe (`configs/sft_cpu_q35_0.8b.yaml`): bf16 LoRA r=16/α=32 on all linear layers (no 4-bit on CPU), lr 2e-4 cosine,
 effective batch 16, gradient checkpointing (turning it off was OOM-killed on 15 GB), max length 2,560 (10 of 640 selected
@@ -264,7 +288,7 @@ install, a missing `unzip`); the remainder is storage and rounding.
 * CPU results use a 0.8B proxy and short budgets; they validate the pipeline and give a small-model data point,
   not evidence about 9B or frontier performance.
 * Single seed, single run per configuration; 100-example subsets have ±~9-point CIs.
-* FinQA has ~7.7% material label noise in dev (gold `exe_ans` used as official); this caps attainable accuracy.
+* FinQA has material label noise: a blind audit of dev found 33 wrong and 8 ambiguous official labels (§4.3); conclusions are unchanged on corrected labels. Train noise (563 flagged items) was not removed for the reported runs.
 * Contamination: FinQA is public since 2021; frontier and open models may have seen it. The SEC set (2026 filings)
   is the freshest check but is templated.
 * GPU batched decoding (batch 8) can differ from batch-1 decoding on rare near-tie tokens (observed on CPU);
