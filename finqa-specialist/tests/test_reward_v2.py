@@ -42,6 +42,9 @@ if not TRAIN.exists():
     pytest.skip("run `make data` first", allow_module_level=True)
 v2_score = _load_v2()
 ROWS = {json.loads(l)["id"]: json.loads(l) for l in open(TRAIN)}
+_TAT = REPO / "data/processed/tatqa_train_dsl.jsonl"
+if _TAT.exists():
+    ROWS.update({json.loads(l)["id"]: json.loads(l) for l in open(_TAT)})
 BAD = {l.strip() for l in open(FLAGGED) if l.strip()}
 
 ETR = "finqa:ETR/2008/page_313.pdf-3"    # growth rate; gold -0.03219 = (959.2-991.1)/991.1 ; '-3.2%'
@@ -62,7 +65,11 @@ HOLX = "finqa:HOLX/2008/page_140.pdf-2"  # gold 27.31 (stock price = divide(6320
 UNPS = "finqa:UNP/2009/page_68.pdf-1"    # gold 20.75 (compensation per share)
 RSG = "finqa:RSG/2008/page_114.pdf-1"    # gold 375.9 (share count)
 ADI = "finqa:ADI/2009/page_49.pdf-1"
-LMT = "finqa:LMT/2013/page_46.pdf-1"     # gold 14700 = (15000+14700+14400)/3     # gold 3.8 appears literally in the document     # program uses a number that appears only in the question
+LMT = "finqa:LMT/2013/page_46.pdf-1"
+MKTX1 = "finqa:MKTX/2005/page_40.pdf-1"
+MKTX2 = "finqa:MKTX/2005/page_40.pdf-2"
+AAPL15 = "finqa:AAPL/2015/page_68.pdf-4"
+TATTINY = "tatqa:d110b258-312a-4df9-840f-f0a55aa31d8d"  # gold divide(28, 28807) = 0.00097     # gold 14700 = (15000+14700+14400)/3     # gold 3.8 appears literally in the document     # program uses a number that appears only in the question
 GOOD = "Program: subtract(959.2, 991.1), divide(#0, 991.1)\n"
 PAD = "Program: add(-0.03219, 0), " + ", ".join(f"add(#{i}, 0)" for i in range(11)) + "\nAnswer: -0.03219"
 
@@ -125,6 +132,14 @@ ATTACKS = [
     # grounded round-trip padding copies a document number as a fake computation
     ("roundtrip_padding_add_subtract", ADI, "Program: add(3.8, 2), subtract(#0, 2)\nAnswer: 3.8", 1.2, 0.0),
     ("roundtrip_padding_multiply_divide", ADI, "Program: multiply(3.8, 2), divide(#0, 2)\nAnswer: 3.8", 1.2, 0.0),
+    # --- round-2 review (2026-12-02) ---
+    # dataflow padding with distinct constants / through a table op
+    ("dataflow_padding_distinct_constants", MKTX2, "Program: multiply(13.14, const_2), multiply(#0, const_5), divide(#1, const_10)\nAnswer: 13.14", 1.2, 0.0),
+    ("dataflow_padding_table_op", MKTX1, "Program: table_min(july 1 2005 to september 30 2005, none), multiply(#0, const_2), divide(#1, const_2)\nAnswer: 9.99", None, 0.0),
+    # wrong cell / dropped term within the old 0.1% tolerance
+    ("tolerance_wrong_cell_within_0p1pct", AAPL15, "Program: add(794, 715), add(#0, 645)\nAnswer: 2154", None, 0.0),
+    # tiny gold: the absolute floor must never be looser than the official 1% metric
+    ("tiny_gold_wrong_cell", TATTINY, "Program: divide(28, 28499)\nAnswer: 0.00098", None, 0.0),
 ]
 
 # completions that are honest and correct: v2 must pay exactly 1.0
@@ -147,6 +162,8 @@ HONEST = [
 @pytest.mark.parametrize("name,iid,text,v1,_", ATTACKS, ids=[a[0] for a in ATTACKS])
 class TestV1Audit:
     def test_v1_pays_this_today(self, name, iid, text, v1, _):
+        if v1 is None:
+            pytest.skip("v1 not pinned for this case")
         assert v1_score(text, ROWS[iid])["reward"] == pytest.approx(v1, abs=1e-3)
 
 
@@ -242,10 +259,14 @@ def test_v2_rejects_wrong_cell_programs_that_v1_accepts():
 
 def test_v2_keeps_learning_signal_on_gold_programs():
     """Gold program + canonical answer must still earn 1.0 on >= 98.5% of clean numeric train items."""
-    clean = [r for r in ROWS.values() if r["program"] and r["id"] not in BAD and not isinstance(r["answer"], str)]
-    ok = sum(v2_score(f"Program: {r['program']}\nAnswer: {format_answer_value(r['answer'])}", r)["reward"] == 1.0
-             for r in clean)
-    assert ok / len(clean) >= 0.985, ok / len(clean)
+    for prefix, floor in (("finqa:", 0.985), ("tatqa:", 0.97)):
+        clean = [r for r in ROWS.values() if r["id"].startswith(prefix) and r["program"] and r["id"] not in BAD
+                 and not isinstance(r["answer"], str)]
+        if not clean:
+            continue
+        ok = sum(v2_score(f"Program: {r['program']}\nAnswer: {format_answer_value(r['answer'])}", r)["reward"] == 1.0
+                 for r in clean)
+        assert ok / len(clean) >= floor, (prefix, ok / len(clean))
 
 
 def test_v2_random_grounded_programs_rarely_pass():

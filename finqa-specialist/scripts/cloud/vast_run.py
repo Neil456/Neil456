@@ -67,10 +67,10 @@ def api(method: str, path: str, **kw):
             time.sleep(5 * 2 ** attempt)
 
 
-def search(min_ram_gb: int, max_dph: float, gpus: list[str], bad_machines=()):
+def search(min_ram_gb: int, max_dph: float, gpus: list[str], bad_machines=(), min_cuda: float = 12.8):
     q = {"num_gpus": {"eq": 1}, "rentable": {"eq": True}, "verified": {"eq": True},
          "reliability2": {"gt": 0.98}, "disk_space": {"gt": 120}, "inet_down": {"gt": 300},
-         "gpu_ram": {"gte": min_ram_gb * 1000}, "cuda_max_good": {"gte": 12.8},
+         "gpu_ram": {"gte": min_ram_gb * 1000}, "cuda_max_good": {"gte": min_cuda},
          "dph_total": {"lte": max_dph}, "order": [["dph_total", "asc"]], "type": "on-demand", "limit": 50}
     r = requests.get(f"{API}/bundles/", params={"q": json.dumps(q)}, timeout=60)
     r.raise_for_status()
@@ -100,7 +100,7 @@ def save_state(s):
 
 
 def cmd_plan(a):
-    offers = search(a.min_gpu_ram, a.max_dph, a.gpus, load_state().get("bad_machine_ids", []))
+    offers = search(a.min_gpu_ram, a.max_dph, a.gpus, load_state().get("bad_machine_ids", []), a.min_cuda)
     if not offers:
         sys.exit("no matching offers")
     for o in offers[:8]:
@@ -123,7 +123,8 @@ def cmd_launch(a):
         sys.exit("ABORT: worst case exceeds --max-usd")
     run_job = (f"setsid nohup bash -c 'bash {a.job} 2>&1 | tee -a /workspace/job.log | tee /proc/1/fd/1' "
                ">/dev/null 2>&1 &")
-    env = {"MAX_HOURS": str(int(hours)), "MAX_HOURS_F": f"{hours:.2f}", "EPOCHS": str(a.epochs), "HOURLY_USD": f"{best['dph_total']:.4f}",
+    # absolute job deadline: 10 min before the hard cap, counted from instance creation (includes image pull)
+    env = {"MAX_HOURS": str(int(hours)), "MAX_HOURS_F": f"{hours:.2f}", "DEADLINE_EPOCH": str(int(time.time() + hours * 3600 - 600)), "EPOCHS": str(a.epochs), "HOURLY_USD": f"{best['dph_total']:.4f}",
            "PYTHONUNBUFFERED": "1"}
     if a.clone:
         # public branch pushed at a fixed commit: clone it (no bundle size limits)
@@ -231,7 +232,7 @@ def cmd_watch(a):
         logs = fetch_logs(iid) if status == "running" else ""
         if "FINQA_JOB_DONE" in logs or "PAYLOAD_END" in logs:
             logs = fetch_logs(iid, tail="30000", wait_s=300)  # full payload
-        prog = [l for l in logs.splitlines() if l.startswith("[finqa-job") or "'loss'" in l or "eval_loss" in l]
+        prog = [l for l in logs.splitlines() if l.startswith(("[finqa-job", "[finqa-rl", "[grpo", "[vllm]", "[sft]", "G0", "G1")) or "'loss'" in l or "eval_loss" in l]
         tail = "\n".join(prog[-6:])
         new = tail if tail != last_print else "(no new job lines)"
         print(f"--- {time.strftime('%H:%M:%S')} status={status} elapsed={elapsed_h:.2f}h est=${spent_est:.2f}\n{new}", flush=True)
@@ -266,6 +267,7 @@ def main():
     ap.add_argument("--min-gpu-ram", type=int, default=40)
     ap.add_argument("--gpus", nargs="*", default=["L40S", "A100 SXM4", "A100 PCIE", "A100X", "RTX 6000Ada", "A6000", "L40"])
     ap.add_argument("--disk", type=int, default=120)
+    ap.add_argument("--min-cuda", type=float, default=12.8, help="host driver CUDA; 13.0 for vllm/vllm-openai:v0.30.0")
     ap.add_argument("--image", default=IMAGE, help="docker image, e.g. vllm/vllm-openai:v0.30.0 for the RL job")
     ap.add_argument("--label", default="finqa-9b")
     ap.add_argument("--epochs", type=int, default=1)

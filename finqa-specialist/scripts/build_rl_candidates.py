@@ -47,6 +47,9 @@ FORBIDDEN_FILES = ["finqa_dev.jsonl", "finqa_test.jsonl", "finqa_dev_corrected.j
 LICENSE = {"finqa": "MIT (czyssrs/FinQA@0f16e28); HF card ibm-research/finqa: CC BY 4.0",
            "tatqa": "CC BY 4.0, attribution: Zhu et al. ACL 2021 (NExTplusplus/TAT-QA@870accc)"}
 DEC = re.compile(r"\b(decrease[sd]?|decline[sd]?|drop(?:ped|s)?|reduction|reduced|fell|fall)\b", re.I)
+# TAT-QA 'increase / (decrease) in X from Y1 to Y2' questions have a consistent signed convention (later - earlier):
+# they train the sign/direction skill and are kept; FinQA 'percentage decrease' magnitude questions are not.
+SIGNED_CHANGE = re.compile(r"increase\s*\.?/\s*\(?\s*decrease\)?", re.I)
 FROM_TO = re.compile(r"\bfrom\b.{1,60}\bto\b", re.I)
 NUM = re.compile(r"-?\(?\$?\d[\d,]*\.?\d*\)?")
 # pre-pass sample sizes per (source, stratum); 'all' strata are taken whole
@@ -89,6 +92,66 @@ def eval_fingerprints() -> set[tuple]:
 def near_dup_of_eval(table, fp: set) -> bool:
     rows = row_fingerprints(table)
     return bool(rows) and sum(r in fp for r in rows) / len(rows) >= 0.5
+
+
+def informative_numbers(text: str) -> set[float]:
+    out = set()
+    for t in NUM.findall(text):
+        t = t.replace("$", "").replace(",", "").replace("(", "").replace(")", "").lstrip("-")
+        try:
+            x = round(abs(float(t)), 4)
+        except ValueError:
+            continue
+        if x == int(x) and (x <= 31 or 1900 <= x <= 2100) or x == 100.0:
+            continue
+        out.add(x)
+    return out
+
+
+def table_numbers(r) -> set[float]:
+    return informative_numbers("\n".join(" ".join(str(c) for c in row[1:]) for row in r["context"].get("table") or []))
+
+
+def eval_number_sets() -> list[tuple[str, str, set]]:
+    """(kind, key, numbers) for every evaluation document: FinQA dev/test tables (key = ticker), TAT-QA dev/test
+    tables, FinanceBench evidence text (no tables; key = company)."""
+    out = []
+    for name, kind in [("finqa_dev.jsonl", "finqa"), ("finqa_test.jsonl", "finqa"), ("tatqa_dev.jsonl", "tatqa"),
+                       ("tatqa_test.jsonl", "tatqa"), ("financebench_eval.jsonl", "fb")]:
+        if not (P / name).exists():
+            continue
+        seen = set()
+        for r in load(name):
+            if r["document_id"] in seen:
+                continue
+            seen.add(r["document_id"])
+            if kind == "fb":
+                txt = "\n".join(r["context"].get("pre_text") or []) + "\n".join(r["context"].get("post_text") or [])
+                nums = informative_numbers(txt)
+            else:
+                nums = table_numbers(r)
+            if nums:
+                out.append((kind, r["document_id"].split("/")[0], nums))
+    return out
+
+
+def contained_in_eval(r, source, ev_sets) -> bool:
+    """>= 60% of the candidate table's informative numbers (>= 4 of them) inside ONE evaluation table of the same
+    company (FinQA; adjacent-year filings) or any TAT-QA dev/test table; or >= 75% (>= 10 numbers) inside one
+    FinanceBench evidence document."""
+    nums = table_numbers(r)
+    if len(nums) < 4:
+        return False
+    ticker = r["document_id"].split("/")[0]
+    for kind, key, ev in ev_sets:
+        frac = len(nums & ev) / len(nums)
+        if kind == "finqa" and source == "finqa" and key == ticker and frac >= 0.6:
+            return True
+        if kind == "tatqa" and frac >= 0.6:
+            return True
+        if kind == "fb" and len(nums) >= 10 and frac >= 0.75:
+            return True
+    return False
 
 
 def doc_key(r) -> str:
@@ -138,6 +201,7 @@ def main():
 
     flagged = {l.strip() for l in open(ROOT / "data/labels/finqa_train_flagged_ids.txt") if l.strip()}
     fp = eval_fingerprints()
+    ev_sets = eval_number_sets()
     st, cands = Counter(), []
     for source, fname in [("finqa", "finqa_train.jsonl"), ("tatqa", "tatqa_train_dsl.jsonl")]:
         assert fname not in FORBIDDEN_FILES
@@ -172,10 +236,12 @@ def main():
                     drop("pct_points"); continue
                 if not conv.get("grounded", False):
                     drop("ungrounded"); continue
-            if DEC.search(r["question"]):
+            if DEC.search(r["question"]) and not (source == "tatqa" and SIGNED_CHANGE.search(r["question"])):
                 drop("decrease_sign_ambiguous"); continue
             if near_dup_of_eval(r["context"].get("table"), fp):
                 drop("near_dup_eval_table"); continue
+            if contained_in_eval(r, source, ev_sets):
+                drop("numbers_contained_in_eval_doc"); continue
             if not gold_ok(r):
                 drop("gold_fails_reward_v2"); continue
             n = ntok(r)

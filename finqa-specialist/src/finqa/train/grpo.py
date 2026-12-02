@@ -122,6 +122,8 @@ def main():
         report_to=[],
         seed=cfg.get("seed", 0),
         log_completions=cfg.get("log_completions", False),
+        # an include_ids_file pool is ordered by priority (best band first, filler last): keep that order
+        shuffle_dataset=cfg.get("shuffle_dataset", not cfg.get("include_ids_file")),
     )
     lcfg = LoraConfig(r=cfg.get("lora_r", 16), lora_alpha=cfg.get("lora_alpha", 32), lora_dropout=0.0,
                       target_modules=cfg.get("target_modules", "all-linear"), task_type="CAUSAL_LM")

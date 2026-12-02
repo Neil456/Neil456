@@ -10,7 +10,7 @@ Outputs: <out>/pool_inband_ids.txt  ordered prompt list consumed by grpo.py (inc
 Band on k_prog = number of the n samples whose executed program is correct (reward v2 P; P implies the
 official metric). 0/n prompts give no signal (and are dominated by label errors); n/n prompts give zero
 advantage. Priority: 2..n-3 (A) > 1 and n-2 (B) > n-1 (C, filler only). RL-val prompts are never used.
-G1 (pre-registered): GO iff in-band (A+B) >= --min-inband AND RL-val headroom (sampled pass@n minus greedy
+G1 (pre-registered): GO iff in-band (A+B) prompts in the capped pool >= --min-inband AND RL-val headroom (sampled pass@n minus greedy
 pass@1, in points) >= --min-headroom.
 """
 from __future__ import annotations
@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -110,9 +111,10 @@ def main():
                 if s["reward"] != 1.0 or not s["official_prog"] or s["value"] is None:
                     continue
                 prog = extract_program(s["text"])
-                if not prog or prog in seen or len(seen) >= 2:
+                key = re.sub(r"\s+", "", prog or "").lower()
+                if not prog or key in seen or len(seen) >= 2:
                     continue
-                seen.add(prog)
+                seen.add(key)
                 ex = json.loads(json.dumps(src_rows[c["id"]]))
                 ex["id"] = f"rft:{c['id']}:{len(seen)}"
                 ex["source"] = "rft"
@@ -135,13 +137,15 @@ def main():
     p1 = greedy if greedy is not None else mean_p1_sampled
     headroom = 100 * (pass_n - p1)
     n_inband = len(groups["A"]) + len(groups["B"])
-    go = n_inband >= a.min_inband and headroom >= a.min_headroom
+    n_pool_ab = len(ab)   # in-band prompts that survived the caps: this is what GRPO actually trains on
+    go = n_pool_ab >= a.min_inband and headroom >= a.min_headroom
     gate = {"n": n, "bands_available": {b: len(g) for b, g in groups.items()}, "n_inband_AB": n_inband,
+            "n_pool_AB": n_pool_ab,
             "pool_size": len(order), "pool_by_band": dict(Counter(b for b, _ in picked)),
             "pool_by_source": dict(per_src), "pool_subtract_only": n_sub, "rft_examples": n_rft,
             "rl_val_n": len(val_ids), "rl_val_pass_at_n": pass_n, "rl_val_greedy_p1": greedy,
             "rl_val_sampled_p1": mean_p1_sampled, "rl_val_headroom_points": headroom,
-            "rule": f"GO iff n_inband_AB >= {a.min_inband} and headroom >= {a.min_headroom} points",
+            "rule": f"GO iff n_pool_AB >= {a.min_inband} and headroom >= {a.min_headroom} points",
             "GO": go, "k_hist": dict(sorted(st.items()))}
     (out / "gate1.json").write_text(json.dumps(gate, indent=1))
     print(json.dumps({k: v for k, v in gate.items() if k != "k_hist"}, indent=1))

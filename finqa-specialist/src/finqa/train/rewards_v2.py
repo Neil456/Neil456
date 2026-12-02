@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 import unicodedata
 
 from finqa import dsl
@@ -54,16 +55,16 @@ from finqa.prompts import render_document
 
 MAX_CHARS = 400
 MAX_PROG_STEPS = 6          # max gold program length in FinQA train is 6
-TIGHT_REL, TIGHT_ABS = 1e-3, 1.5e-5
+TIGHT_REL, TIGHT_ABS = 1e-5, 1.5e-5   # gold = exact program execution (<= 1e-6 rel on all candidates)
 CONS_REL, CONS_ROUND_REL = 1e-3, 1e-2
 CONST_WHITELIST = {-1.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 12.0, 100.0, 1000.0,
                    10000.0, 100000.0, 1000000.0, 1000000000.0}
-RATIO_Q = re.compile(r"percent|%|\bratio\b|proportion|portion|fraction|\brate\b", re.I)
+RATIO_Q = re.compile(r"percent|%|\bration?\b|proportion|portion|fraction|\brate\b|leverage", re.I)
 
 _THINK = re.compile(r"</?think>", re.I)
 _PROG_LINE = re.compile(r"^Program:\s*(.+?)\s*$")
 _ANS_LINE = re.compile(r"^Answer:\s*(.+?)\s*$")
-_ANS_VALUE = re.compile(r"^(?P<neg>-)?\$?(?P<num>\d+(?:\.\d+)?)(?P<pct>%|\s*percent)?$", re.A)
+_ANS_VALUE = re.compile(r"^(?P<neg>-)?\$?(?P<num>\d+(?:\.\d+)?)(?P<pct>\s*%|\s*percent)?$", re.A)
 _LIT_PLAIN = re.compile(r"^-?\$?\d+(?:,\d{3})*(?:\.\d+)?%?$|^-?\$?\.\d+%?$", re.A)
 _DOC_NUM = re.compile(r"(\d[\d,]*(?:\.\d+)?|(?<!\d)\.\d+)(\s*(?:%|percent))?")
 _YEAR = re.compile(r"^(19|20)\d\d$")
@@ -127,6 +128,7 @@ def parse_answer_strict(span: str):
     low = s.lower().rstrip(".")
     if low in ("yes", "no"):
         return ("yesno", low)
+    s = s[:-1] if s.endswith(".") and not s.endswith("..") else s   # a single sentence-final period
     m = _ANS_VALUE.match(s.replace("−", "-"))
     if not m:
         return None
@@ -164,12 +166,15 @@ def check_program(prog: str, ex: dict):
         return None, "G1_duplicate_step"
     doc = doc_numbers(ex)
     any_doc, referenced = False, set()
+    sources: list[Counter] = []   # per step: multiset of document sources (literal values / table-op steps)
     doc_lits, all_lits = [], []   # per step: |values| of document literals / of all literal operands
     for i, s in enumerate(steps):
         doc_lits.append(set())
         all_lits.append(set())
+        sources.append(Counter())
         if s.op in dsl.TABLE_OPS:
             any_doc = True
+            sources[i][("table", i)] += 1
             continue
         args = [x.strip() for x in s.args]
         strong, vals, doc_lit = False, [], []
@@ -177,6 +182,7 @@ def check_program(prog: str, ex: dict):
             if a.startswith("#"):
                 k = int(a[1:])
                 referenced.add(k)
+                sources[i].update(sources[k])
                 strong = True
                 vals.append(r.trace[k]); doc_lit.append(True)
                 continue
@@ -189,6 +195,7 @@ def check_program(prog: str, ex: dict):
             all_lits[i].add(abs(vals[-1]))
             if is_doc:
                 doc_lits[i].add(abs(vals[-1]))
+                sources[i][("lit", round(abs(vals[-1]), 9))] += 1
         if not strong:
             return None, "G3_constant_only_step"
         if s.op == "greater":
@@ -224,6 +231,17 @@ def check_program(prog: str, ex: dict):
             continue
         if any(_same(abs(v), l) for j in range(i) for l in doc_lits[j]):
             return None, "G3_roundtrip_padding"
+    # dataflow padding: a step whose value depends on exactly ONE document source (one literal occurrence or
+    # one table-op result) and equals it, e.g. multiply(x, 2), multiply(#0, 5), divide(#1, 10) or
+    # table_min(..), multiply(#0, 2), divide(#1, 2). Multiset, so honest add(8, 8), divide(#0, 2) passes.
+    for i, s in enumerate(steps):
+        v = r.trace[i]
+        if s.op in dsl.TABLE_OPS or isinstance(v, str) or sum(sources[i].values()) != 1:
+            continue
+        (kind, ref), = sources[i].keys()
+        src_v = ref if kind == "lit" else r.trace[ref]
+        if not isinstance(src_v, str) and _same(abs(v), abs(src_v)):
+            return None, "G3_dataflow_padding"
     return r, None
 
 
@@ -252,7 +270,9 @@ def score_completion_v2(text: str, ex: dict) -> dict:
     elif isinstance(v, str):
         prog_ok = cons = False
     else:
-        prog_ok = _close(v, gi["g"], TIGHT_REL, TIGHT_ABS)
+        g = gi["g"]
+        # tight match, and never looser than the official 1% metric (|g| < 1.5e-3 would otherwise be)
+        prog_ok = _close(v, g, TIGHT_REL, TIGHT_ABS) and abs(v - g) <= 0.01 * abs(g) + 1e-12
         cons = False
         if ans is not None and ans[0] == "num":
             x, has_pct, num = ans[1], ans[2], ans[3]

@@ -4,13 +4,14 @@
 # Gates (docs/RL_ENVIRONMENT.md): G0 toolchain smoke (vLLM save path + TRL colocate) before paying for SFT;
 # G1 signal (in-band prompts + RL-val headroom) before GRPO; budget deadline; G3 adoption (one-sided McNemar).
 # Fallbacks: G0 TRL-colocate failure or G1 NO-GO -> RFT arm; vLLM failure -> SFT re-creation + HF evals only.
-# Never place API keys on this host. MAX_HOURS / HOURLY_USD come from scripts/cloud/vast_run.py.
+# Never place API keys on this host. DEADLINE_EPOCH / HOURLY_USD come from scripts/cloud/vast_run.py.
 set -uo pipefail
-MAX_HOURS=${MAX_HOURS_F:-${MAX_HOURS:-5}}
 T0=$(date +%s)
-END=$(python3 -c "print(int($T0 + float('$MAX_HOURS') * 3600))")
+# absolute deadline set by the launcher at instance creation (image pull / boot time is already counted)
+if [ -n "${DEADLINE_EPOCH:-}" ]; then END=$DEADLINE_EPOCH
+else END=$(python3 -c "print(int($T0 + (float('${MAX_HOURS_F:-4.5}') - 0.4) * 3600))"); echo "WARNING: DEADLINE_EPOCH not set"; fi
+left() { echo $(( END - $(date +%s) )); }
 log() { echo "[finqa-rl $(date -u +%H:%M:%S) +$(( ($(date +%s) - T0) / 60 ))m \$$(python3 -c "print(round(($(date +%s)-$T0)/3600*float('${HOURLY_USD:-0}'),2))")] $*"; }
-( sleep $(( END - T0 )); log "WATCHDOG: MAX_HOURS reached"; kill -TERM 1 ) &
 fatal() { log "FATAL $*"; payload; log "FINQA_JOB_DONE"; sleep 1800; kill -TERM 1; exit 1; }
 cd /workspace/repo/finqa-specialist || { log "FATAL no code"; kill -TERM 1; exit 1; }
 # the vLLM image is built with uv: make sure `python` and a pip front-end exist
@@ -49,6 +50,8 @@ PY
   base64 -w 76 /workspace/payload.tgz | nl -ba -nrz -w6 -s ' ' | sed 's/^/@P@ /'
   log "PAYLOAD_END"
 }
+# watchdog (after payload() is defined): print whatever results exist, then stop the container
+( sleep $(( END - $(date +%s) > 60 ? END - $(date +%s) : 60 )); log "WATCHDOG: deadline reached"; payload; log "FINQA_JOB_DONE"; sleep 900; kill -TERM 1 ) &
 vgen() { timeout ${VTIMEOUT:-2400} python scripts/vllm_generate.py "$@" 2>&1 | grep --line-buffered -E "^\[vllm\]|Error|Traceback|error:" | cut -c1-400; }
 ev() {  # ev <model_dir> <label>  : greedy evals on every eval set
   local md=$1 lb=$2
@@ -69,8 +72,8 @@ with open(f"results/preds/{lb}_direct_finqa_dev_corrected.jsonl", "w") as f:
             r.update(score_output(ex[r["id"]], r["output"])); f.write(json.dumps(r, default=str) + "\n")
 PY
 }
-g3() {  # g3 <base_label> <cand_label>
-  python scripts/gonogo.py --out results/rl/g3_${2}.json \
+g3() {  # g3 <base_label> <cand_label> [--exploratory]
+  python scripts/gonogo.py --out results/rl/g3_${2}.json ${3:-} \
     --pair finqa_dev results/preds/${1}_direct_finqa_dev.jsonl results/preds/${2}_direct_finqa_dev.jsonl \
     --pair finqa_dev_corrected results/preds/${1}_direct_finqa_dev_corrected.jsonl results/preds/${2}_direct_finqa_dev_corrected.jsonl \
     --pair sec results/preds/${1}_direct_sec_fresh.jsonl results/preds/${2}_direct_sec_fresh.jsonl \
@@ -89,6 +92,10 @@ timeout 1500 $PIP "transformers==5.24.1" "trl==1.19.0" "peft==0.22.0" \
   "accelerate>=1.12" "datasets>=4.7" pyyaml scipy flash-linear-attention 2>&1 | grep -E "^(Successfully|ERROR)" | cut -c1-300
 python3 -c "import transformers, trl, peft, vllm, torch; print('versions', transformers.__version__, trl.__version__, peft.__version__, vllm.__version__, torch.__version__)" \
   || { log "FATAL import"; kill -TERM 1; exit 1; }
+# fail fast if torch cannot use the GPU (e.g. host driver too old for the CUDA 13 image): never train on CPU
+python3 -c "import torch; assert torch.cuda.is_available(); torch.ones(1).cuda(); print('cuda ok', torch.version.cuda)" \
+  || { log "FATAL torch cannot use the GPU (driver/CUDA mismatch)"; kill -TERM 1; exit 1; }
+log "deadline in $(( $(left) / 60 )) min"
 $PIP --no-deps -e . 2>&1 | tail -1
 bash scripts/download_data.sh 2>&1 | tail -1
 python -m finqa.data.build --raw data/raw --out data/processed 2>&1 | tail -1 || fatal "data build"
@@ -116,11 +123,13 @@ VTIMEOUT=900 vgen eval --model /workspace/base_resaved --label smoke --data data
 if [ ! -s /tmp/smoke_vllm.jsonl ]; then
   log "G0: vLLM standalone FAILED -> HF fallback (SFT re-creation + HF evals only)"; MODE=hf
 else
-  head -16 data/rl/pool_smoke_ids.txt > /tmp/g0_ids.txt 2>/dev/null || python3 -c "
-import json; c=[json.loads(l) for l in open('data/rl/candidates.jsonl')]; c=[x for x in c if not x['rl_val'] and x['stratum']=='easy'][:16]
-open('/tmp/g0_ids.txt','w').write('\n'.join(x['id'] for x in c)+'\n')"
+  # G0 prompts: the 2 longest candidates first (worst-case memory), then easy ones
+  python3 -c "
+import json; c=[json.loads(l) for l in open('data/rl/candidates.jsonl')]; c=[x for x in c if not x['rl_val']]
+L=sorted(c, key=lambda x: -x['ntok'])[:2]; E=[x for x in c if x['stratum']=='easy'][:14]
+open('/tmp/g0_ids.txt','w').write('\n'.join(x['id'] for x in L+E)+'\n')"
   timeout 1200 python -m finqa.train.grpo --config configs/grpo_rl_9b_a100.yaml --override model=/workspace/base_resaved \
-    include_ids_file=/tmp/g0_ids.txt max_steps=2 grad_accum=2 save_steps=1000 output_dir=/workspace/checkpoints/grpo_smoke 2>&1 \
+    include_ids_file=/tmp/g0_ids.txt max_steps=2 grad_accum=1 shuffle_dataset=false save_steps=1000 output_dir=/workspace/checkpoints/grpo_smoke 2>&1 \
     | grep --line-buffered -E "\[grpo\]|Error|Traceback|out of memory|step_time" | cut -c1-400
   if [ -d /workspace/checkpoints/grpo_smoke/final ]; then log "G0: TRL vLLM-colocate GRPO OK"; else log "G0: GRPO colocate FAILED -> RFT arm"; MODE=rft; fi
 fi
@@ -128,7 +137,7 @@ rm -rf /workspace/base_resaved /workspace/checkpoints/grpo_smoke/final
 
 # ---------------- (2) SFT re-creation ----------------
 log "SFT re-creation start (bf16 LoRA, 6,160 FinQA train, 1 epoch)"
-timeout 7200 python -m finqa.train.sft --config configs/sft_recreate_bf16_80g.yaml 2>&1 | grep --line-buffered -E "\[sft\]|Error|Traceback|out of memory|'loss'" | cut -c1-300
+timeout 7200 python -m finqa.train.sft --config configs/sft_recreate_bf16_80g.yaml --override max_train_hours=1.6 2>&1 | grep --line-buffered -E "\[sft\]|Error|Traceback|out of memory|'loss'" | cut -c1-300
 [ -d /workspace/checkpoints/sft_recreate/final ] || fatal "SFT re-creation"
 if [ "$MODE" = hf ]; then
   for d in finqa_dev sec_fresh_eval; do python -m finqa.eval.runner --adapter hf --batch-size 8 --max-new-tokens 160 --model $M --revision $R \
@@ -164,6 +173,9 @@ log "G1=$G1 MODE=$MODE"
 
 # ---------------- (5) GRPO under the budget deadline ----------------
 RESERVE_S=${RESERVE_S:-2700}   # final merge + evals + G3 + payload
+if [ "$MODE" = grpo ] && [ $(( $(left) - RESERVE_S )) -lt 2700 ]; then
+  log "GRPO skipped: only $(( ($(left) - RESERVE_S) / 60 )) min of training budget left"; MODE=none
+fi
 if [ "$MODE" = grpo ]; then
   export GRPO_DEADLINE_EPOCH=$(( END - RESERVE_S ))
   log "GRPO start (deadline in $(( (GRPO_DEADLINE_EPOCH - $(date +%s)) / 60 )) min)"
@@ -183,8 +195,8 @@ PY
   fi
   if [ -d "$FIN" ]; then
     python scripts/merge_lora.py --base $MS --adapters $FIN --out $MR 2>&1 | grep -E "\[merge\]|Error" | cut -c1-300
-    log "final evals (GRPO)"; ev $MR q35-9b_rl1; g3 q35-9b_rl0 q35-9b_rl1
-    if [ "$(python3 -c "import json; print(json.load(open('results/rl/g3_q35-9b_rl1.json'))['G3']['ADOPT'])")" = True ]; then
+    log "final evals (GRPO)"; VTIMEOUT=$(( $(left) / 6 > 300 ? $(left) / 6 : 300 )) ev $MR q35-9b_rl1; g3 q35-9b_rl0 q35-9b_rl1
+    if [ $(left) -gt 1200 ] && [ "$(python3 -c "import json; print(json.load(open('results/rl/g3_q35-9b_rl1.json'))['G3']['ADOPT'])")" = True ]; then
       # pre-registered confirmatory run: FinQA TEST, once, only after the configuration is frozen and adopted on dev
       log "G3 ADOPT -> confirmatory FinQA test (run once)"
       vgen eval --final-test --model $MS --label q35-9b_rl0 --data data/processed/finqa_test.jsonl --out results/preds/q35-9b_rl0_direct_finqa_test.jsonl
@@ -198,14 +210,16 @@ PY
 fi
 
 # ---------------- (6) RFT arm (fallback, or if >= 40 min of budget remain) ----------------
-LEFT=$(( END - $(date +%s) ))
-if [ "$MODE" = rft ] || [ $LEFT -gt 3900 ]; then
+LEFT=$(left)
+if { [ "$MODE" = rft ] && [ $LEFT -gt 2400 ]; } || [ $LEFT -gt 4200 ]; then
   log "RFT arm ($(wc -l < data/rl/rft_train.jsonl) verified self-generated programs; $(( LEFT / 60 )) min left)"
   timeout $(( LEFT - 1500 > 600 ? LEFT - 1500 : 600 )) python -m finqa.train.sft --config configs/rft_9b.yaml --override max_train_hours=0.6 2>&1 \
     | grep --line-buffered -E "\[sft\]|Error|Traceback|out of memory" | cut -c1-300
   if [ -d /workspace/checkpoints/rft/final ]; then
     python scripts/merge_lora.py --base $MS --adapters /workspace/checkpoints/rft/final --out $MF 2>&1 | grep -E "\[merge\]|Error" | cut -c1-300
-    log "final evals (RFT)"; ev $MF q35-9b_rft; g3 q35-9b_rl0 q35-9b_rft
+    log "final evals (RFT)"; VTIMEOUT=$(( $(left) / 6 > 300 ? $(left) / 6 : 300 )) ev $MF q35-9b_rft
+    EXPL=""; [ -d $MR ] && EXPL="--exploratory"   # RFT is the secondary arm whenever GRPO ran (multiplicity)
+    g3 q35-9b_rl0 q35-9b_rft $EXPL
   fi
 fi
 

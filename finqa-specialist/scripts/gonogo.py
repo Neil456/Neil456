@@ -5,7 +5,7 @@
 Per set and metric (prog_correct, correct): n, accuracies, discordant pairs (b = base right / cand wrong,
 c = base wrong / cand right), net = c - b, ONE-SIDED exact McNemar p = P(X >= c | X ~ Bin(b + c, 1/2)) (the
 hypothesis is directional: RL improves), two-sided p, and a paired bootstrap 95% CI of the accuracy difference.
-G3 (fixed before the run): ADOPT iff PRIMARY = finqa_dev prog one-sided p < 0.05 AND guards hold:
+G3 (fixed before the run; guards FAIL CLOSED when a set is missing; --exploratory arms never ADOPT): ADOPT iff PRIMARY = finqa_dev prog one-sided p < 0.05 AND guards hold:
   finqa_dev_corrected prog net > 0; sec prog net >= -3 and raw net >= -3; financebench prog net >= -2.
 Training reward is never used as a result.
 """
@@ -26,6 +26,8 @@ def binom_tail(c, n):
 
 def compare(a, b, metric, n_boot=5000, seed=0):
     ids = sorted(i for i in set(a) & set(b) if a[i].get(metric) is not None and b[i].get(metric) is not None)
+    if not ids:
+        return {"n": 0}
     x = [bool(a[i][metric]) for i in ids]
     y = [bool(b[i][metric]) for i in ids]
     bb = sum(p and not q for p, q in zip(x, y))
@@ -46,6 +48,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pair", nargs=3, action="append", metavar=("NAME", "BASE", "CAND"), required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--exploratory", action="store_true",
+                    help="secondary arm (e.g. RFT): report statistics but never ADOPT (multiplicity control)")
     a = ap.parse_args()
     res = {}
     for name, base, cand in a.pair:
@@ -54,20 +58,28 @@ def main():
             res[name] = {m: compare(A, B, m) for m in ("prog_correct", "correct")}
     g = lambda s, m, k: res.get(s, {}).get(m, {}).get(k)
     primary = g("finqa_dev", "prog_correct", "p_one_sided")
+    def net_ok(s, m, thr, strict=False):  # fail closed: a missing or empty set fails its guard
+        n = g(s, m, "n")
+        if not n:
+            return False
+        v = g(s, m, "net")
+        return v > thr if strict else v >= thr
     guards = {
-        "finqa_dev_corrected_prog_net_gt_0": (g("finqa_dev_corrected", "prog_correct", "net") or 0) > 0
-        if "finqa_dev_corrected" in res else None,
-        "sec_prog_net_ge_-3": (g("sec", "prog_correct", "net") or 0) >= -3 if "sec" in res else None,
-        "sec_raw_net_ge_-3": (g("sec", "correct", "net") or 0) >= -3 if "sec" in res else None,
-        "financebench_prog_net_ge_-2": (g("financebench", "prog_correct", "net") or 0) >= -2 if "financebench" in res else None,
+        "finqa_dev_corrected_prog_net_gt_0": net_ok("finqa_dev_corrected", "prog_correct", 0, strict=True),
+        "sec_prog_net_ge_-3": net_ok("sec", "prog_correct", -3),
+        "sec_raw_net_ge_-3": net_ok("sec", "correct", -3),
+        "financebench_prog_net_ge_-2": net_ok("financebench", "prog_correct", -2),
     }
-    adopt = primary is not None and primary < 0.05 and all(v is not False for v in guards.values())
-    res["G3"] = {"primary_p_one_sided": primary, "guards": guards, "ADOPT": adopt}
+    adopt = (not a.exploratory) and primary is not None and primary < 0.05 and all(v is True for v in guards.values())
+    res["G3"] = {"primary_p_one_sided": primary, "guards": guards, "exploratory_arm": a.exploratory, "ADOPT": adopt}
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(res, indent=1))
     for k, v in res.items():
         if k != "G3":
             p = v["prog_correct"]
+            if not p.get("n"):
+                print(f"{k:22s} (no overlapping predictions)")
+                continue
             print(f"{k:22s} prog {100*p['base']:.1f} -> {100*p['cand']:.1f} (net {p['net']:+d}, p1={p['p_one_sided']:.3g}) "
                   f"raw {100*v['correct']['base']:.1f} -> {100*v['correct']['cand']:.1f} (net {v['correct']['net']:+d})")
     print("G3:", json.dumps(res["G3"]))
