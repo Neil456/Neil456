@@ -1,13 +1,13 @@
 {
-  "instance_id": 62750609,
-  "offer_id": 61361707,
-  "machine_id": 36394,
-  "gpu": "A100 SXM4",
-  "dph": 0.6988888888888889,
-  "created": 1795725797.4453814,
-  "max_usd": 3.5,
-  "max_hours": 2.0,
-  "destroyed": true,
+  "instance_id": 63614684,
+  "offer_id": 62236630,
+  "machine_id": 48231,
+  "gpu": "A100 PCIE",
+  "dph": 0.8733333333333334,
+  "created": 1796179149.850731,
+  "max_usd": 5.2,
+  "max_hours": 5.2671755725190845,
+  "destroyed": false,
   "bad_machine_ids": [
     154697
   ],
@@ -51,10 +51,14 @@
       "created": 1795723904.649246,
       "destroyed_at": 1795725753.4028645,
       "destroy_reason": "phase-C done (GRPO step failed?), payload retrieved"
+    },
+    {
+      "instance_id": 62750609,
+      "gpu": "A100 SXM4",
+      "dph": 0.6988888888888889,
+      "created": 1795725797.4453814,
+      "destroyed_at": 1795728288.5724497,
+      "destroy_reason": "phase-C retry done, payload retrieved"
     }
-  ],
-  "prior_spend_est_usd": 4.17,
-  "destroy_reason": "phase-C retry done, payload retrieved",
-  "destroyed_at": 1795728288.5724497,
-  "final_instance_hours": 0.692
+  ]
 }
