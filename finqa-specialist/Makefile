@@ -15,6 +15,8 @@ download:         ## clone raw datasets at pinned commits
 
 data:             ## build canonical JSONL + manifest (hashes, dedup, leakage stats)
 	$(PY) -m finqa.data.build --raw data/raw --out data/processed
+	$(PY) -m finqa.data.tatqa_dsl --in data/processed/tatqa_train.jsonl --raw data/raw/TAT-QA/dataset_raw/tatqa_dataset_train.json --out data/processed/tatqa_train_dsl.jsonl --stats results/tatqa_train_dsl_stats.json
+	$(PY) -m finqa.data.tatqa_dsl --in data/processed/tatqa_dev.jsonl --raw data/raw/TAT-QA/dataset_raw/tatqa_dataset_dev.json --out data/processed/tatqa_dev_dsl.jsonl --stats results/tatqa_dev_dsl_stats.json
 
 synth:            ## verified synthetic pilot (1600 items) + audit report
 	$(PY) -m finqa.synth.generator --n-docs 400 --out data/synth/pilot.jsonl --audit docs/SYNTH_AUDIT.md

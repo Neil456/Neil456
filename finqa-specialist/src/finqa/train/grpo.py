@@ -52,17 +52,31 @@ def main():
     if cfg.get("exclude_ids_file"):  # e.g. data/labels/finqa_train_flagged_ids.txt (inconsistent labels)
         bad = set(l.strip() for l in open(cfg["exclude_ids_file"]) if l.strip())
         rows = [r for r in rows if r["id"] not in bad]
-    rows.sort(key=lambda r: r["id"])
-    random.Random(cfg.get("seed", 0)).shuffle(rows)
+    if cfg.get("include_ids_file"):  # e.g. the pass-rate-filtered RL pool (scripts/build_rl_pool.py)
+        want = [l.strip() for l in open(cfg["include_ids_file"]) if l.strip()]
+        by = {r["id"]: r for r in rows}
+        missing = [i for i in want if i not in by]
+        assert not missing, f"{len(missing)} include ids not found, e.g. {missing[:3]}"
+        rows = [by[i] for i in want]  # keep the pool's order (it is already shuffled / curriculum-ordered)
+    else:
+        rows.sort(key=lambda r: r["id"])
+        random.Random(cfg.get("seed", 0)).shuffle(rows)
     rows = rows[cfg.get("skip_first", 0):]  # e.g. skip the examples the SFT init adapter was trained on
     if cfg.get("max_train_examples"):
         rows = rows[: cfg["max_train_examples"]]
-    by_id = {r["id"]: r for r in rows}
-    ds = Dataset.from_list([{"prompt": build_messages(r, "direct"), "example_id": r["id"]} for r in rows])
-
     tok = AutoTokenizer.from_pretrained(cfg["model"], revision=cfg.get("revision"))
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
+    if cfg.get("max_prompt_tokens"):  # TRL 1.19 has no max_prompt_length: drop (never truncate) long prompts
+        def n_tok(r):
+            t = tok.apply_chat_template(build_messages(r, "direct"), tokenize=False, add_generation_prompt=True,
+                                        enable_thinking=False)
+            return len(tok(t, add_special_tokens=False)["input_ids"])
+        n0 = len(rows)
+        rows = [r for r in rows if n_tok(r) <= cfg["max_prompt_tokens"]]
+        print(f"[grpo] max_prompt_tokens={cfg['max_prompt_tokens']}: kept {len(rows)}/{n0}", flush=True)
+    by_id = {r["id"]: r for r in rows}
+    ds = Dataset.from_list([{"prompt": build_messages(r, "direct"), "example_id": r["id"]} for r in rows])
     dtype = torch.bfloat16 if cfg.get("bf16", True) else torch.float32
     model = AutoModelForCausalLM.from_pretrained(cfg["model"], revision=cfg.get("revision"), dtype=dtype)
     if cfg.get("init_adapter"):
@@ -80,6 +94,17 @@ def main():
         loss_type=cfg.get("loss_type", "dapo"),
         scale_rewards=cfg.get("scale_rewards", "group"),
         mask_truncated_completions=cfg.get("mask_truncated_completions", True),
+        epsilon=cfg.get("epsilon", 0.2),
+        epsilon_high=cfg.get("epsilon_high"),
+        num_iterations=cfg.get("num_iterations", 1),
+        top_p=cfg.get("top_p", 1.0),
+        reward_weights=cfg.get("reward_weights"),
+        cast_lm_head_to_fp32=cfg.get("cast_lm_head_to_fp32", False),
+        use_adaptive_entropy=cfg.get("use_adaptive_entropy", False),
+        entropy_target=cfg.get("entropy_target", 0.2),
+        lr_scheduler_type=cfg.get("scheduler", "linear"),
+        warmup_steps=cfg.get("warmup_steps", 0),
+        max_grad_norm=cfg.get("max_grad_norm", 1.0),
         max_steps=cfg.get("max_steps", -1),
         num_train_epochs=cfg.get("epochs", 1),
         logging_steps=1,
@@ -89,6 +114,9 @@ def main():
         gradient_checkpointing=cfg.get("gradient_checkpointing", True),
         use_vllm=cfg.get("use_vllm", False),
         vllm_mode=cfg.get("vllm_mode", "colocate"),
+        vllm_gpu_memory_utilization=cfg.get("vllm_gpu_memory_utilization", 0.3),
+        vllm_max_model_length=cfg.get("vllm_max_model_length"),
+        vllm_enable_sleep_mode=cfg.get("vllm_enable_sleep_mode", False),
         chat_template_kwargs={"enable_thinking": False},
         use_cpu=not torch.cuda.is_available(),
         report_to=[],
@@ -105,7 +133,12 @@ def main():
                 with open(log_path, "a") as f:
                     f.write(json.dumps({"step": state.global_step, "time": time.time(), **logs}) + "\n")
 
-    trainer = GRPOTrainer(model=model, reward_funcs=[make_trl_reward(by_id)], args=gargs, train_dataset=ds,
+    if cfg.get("reward", "v1") == "v2":
+        from finqa.train.rewards_v2 import make_trl_rewards_v2
+        reward_funcs = make_trl_rewards_v2(by_id)  # [reward, program_ok monitor, answer_consistent monitor]
+    else:
+        reward_funcs = [make_trl_reward(by_id)]
+    trainer = GRPOTrainer(model=model, reward_funcs=reward_funcs, args=gargs, train_dataset=ds,
                           processing_class=tok, peft_config=lcfg, callbacks=[JsonlLogger()])
     t0 = time.time()
     ckpts = sorted(out_dir.glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[-1]))
