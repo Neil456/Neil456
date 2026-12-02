@@ -108,9 +108,11 @@ def cmd_plan(a):
               f"rel={o.get('reliability2',0):.3f} cuda={o.get('cuda_max_good')} {o.get('geolocation','?')} "
               f"disk={o.get('disk_space',0):.0f}GB down={o.get('inet_down',0):.0f}Mbps")
     best = offers[0]
-    hours = min(a.max_hours, (a.max_usd - a.reserve_usd) / best["dph_total"])
-    print(f"choice: offer {best['id']} {best['gpu_name']} at ${best['dph_total']:.3f}/h; hard cap {hours:.1f} h "
-          f"-> worst case ${best['dph_total']*hours:.2f} (+ storage reserve ${a.reserve_usd}) <= ${a.max_usd}")
+    rate = best["dph_total"] * BILLING_MARGIN
+    hours = min(a.max_hours, (a.max_usd - a.reserve_usd) / rate)
+    print(f"choice: offer {best['id']} {best['gpu_name']} at ${best['dph_total']:.3f}/h listed (${rate:.3f}/h with the "
+          f"{BILLING_MARGIN:.2f}x billing margin); hard cap {hours:.1f} h -> worst case ${rate*hours:.2f} "
+          f"(+ storage reserve ${a.reserve_usd}) <= ${a.max_usd}")
     return best, hours
 
 
@@ -119,7 +121,7 @@ def cmd_launch(a):
     if s.get("instance_id") and not s.get("destroyed"):
         sys.exit(f"instance {s['instance_id']} already recorded; run watch/destroy first")
     best, hours = cmd_plan(a)
-    if best["dph_total"] * hours + a.reserve_usd > a.max_usd:
+    if best["dph_total"] * BILLING_MARGIN * hours + a.reserve_usd > a.max_usd:
         sys.exit("ABORT: worst case exceeds --max-usd")
     run_job = (f"setsid nohup bash -c 'bash {a.job} 2>&1 | tee -a /workspace/job.log | tee /proc/1/fd/1' "
                ">/dev/null 2>&1 &")
@@ -186,14 +188,28 @@ def fetch_logs(iid, tail="400", wait_s=90) -> str:
 
 
 def destroy(iid, why):
-    r = api("DELETE", f"/instances/{iid}/")
+    """Retries: a failed destroy leaves a GPU billing, so it must not give up on one transient error."""
+    status = None
+    for attempt in range(6):
+        try:
+            r = api("DELETE", f"/instances/{iid}/")
+            status = r.status_code
+            if r.ok or r.status_code == 404:
+                break
+        except Exception as e:  # noqa: BLE001
+            print(f"destroy attempt {attempt + 1} failed: {e!r}")
+        time.sleep(10 * (attempt + 1))
+    ok = status is not None and (200 <= status < 300 or status == 404)
     s = load_state()
-    s.update({"destroyed": r.ok, "destroy_reason": why, "destroyed_at": time.time()})
+    s.update({"destroyed": ok, "destroy_reason": why, "destroyed_at": time.time()})
     save_state(s)
-    print(f"destroy {iid}: {r.status_code} ({why})")
+    print(f"destroy {iid}: {status} ({why})" + ("" if ok else "  !!! DESTROY FAILED - destroy it by hand in the Vast console"))
 
 
 PAYLOAD_DIR = "results/cloud/payload"
+# The RL run's offer listed $0.873/h but the credit fell at ~$1.00/h (+15%, presumably storage and fees): cap estimates
+# use the listed price times this margin unless a higher observed or live rate is known.
+BILLING_MARGIN = 1.15
 
 
 def last_payload_block(text: str) -> str:
@@ -235,42 +251,56 @@ def extract_payload(text: str) -> bool:
 
 
 def last_chance_payload(iid) -> bool:
-    """Before a cap-triggered destroy: one long log fetch, so a payload printed late is not lost with the container.
-    (Run of 2026-12-02: log fetches returned nothing for the last 40 min and the payload went down with the instance.)"""
+    """Before a cap- or status-triggered destroy: one more long log fetch, so a payload printed late is not lost with the
+    container (run of 2026-12-02: log fetches returned nothing for the last 45 min and the payload went down with the
+    instance). Bounded: two fetches of at most ~250 s each. Never raises."""
     for tail in ("60000", "30000"):
-        logs = fetch_logs(iid, tail=tail, wait_s=240)
-        if logs:
-            (ROOT / "results/cloud/job_log_tail.txt").write_text("\n".join(l for l in logs.splitlines() if "@P@" not in l)[-200000:])
-            if "PAYLOAD_END" in logs and extract_payload(logs):
-                return True
+        try:
+            logs = fetch_logs(iid, tail=tail, wait_s=240)
+            if logs:
+                (ROOT / "results/cloud/job_log_tail.txt").write_text(
+                    "\n".join(l for l in logs.splitlines() if "@P@" not in l)[-200000:])
+                if "PAYLOAD_END" in logs and extract_payload(logs):
+                    return True
+        except Exception as e:  # noqa: BLE001 - the destroy that follows must always run
+            print(f"last-chance fetch failed: {e!r}")
     return False
+
+
+def _safe(fn, default, what):
+    try:
+        return fn()
+    except Exception as e:  # noqa: BLE001 - a transient API/network error must not stop the cap enforcement
+        print(f"{what} failed: {e!r}")
+        return default
 
 
 def cmd_watch(a):
     s = load_state()
     iid = s["instance_id"]
-    dph = max(s["dph"], s.get("dph_actual") or 0)   # bill at the higher of the offer price and the observed rate
     last_print, n_empty = "", 0
     while True:
-        inst = show(iid)
+        inst = _safe(lambda: show(iid), None, "status query")
         status = (inst or {}).get("actual_status") or (inst or {}).get("cur_state")
+        # bill at the highest of the offer price, a recorded observed rate and the live instance price
+        dph = max(s["dph"] * BILLING_MARGIN, s.get("dph_actual") or 0, float((inst or {}).get("dph_total") or 0))
         elapsed_h = (time.time() - s["created"]) / 3600
         spent_est = elapsed_h * dph
-        logs = fetch_logs(iid) if status == "running" else ""
+        logs = _safe(lambda: fetch_logs(iid), "", "log fetch") if status == "running" else ""
         if "FINQA_JOB_DONE" in logs or "PAYLOAD_BEGIN" in logs or "PAYLOAD_END" in logs:
-            logs = fetch_logs(iid, tail="30000", wait_s=300) or logs  # full payload
+            logs = _safe(lambda: fetch_logs(iid, tail="30000", wait_s=300), "", "long log fetch") or logs  # full payload
         prog = [l for l in logs.splitlines() if l.startswith(("[finqa-job", "[finqa-rl", "[grpo", "[vllm]", "[sft]", "G0", "G1")) or "'loss'" in l or "eval_loss" in l]
         tail = "\n".join(prog[-6:])
         n_empty = 0 if logs else n_empty + 1
         new = (tail if tail != last_print else "(no new job lines)") if logs else f"(log fetch returned nothing; {n_empty} in a row)"
-        print(f"--- {time.strftime('%H:%M:%S')} status={status} elapsed={elapsed_h:.2f}h est=${spent_est:.2f}\n{new}", flush=True)
+        print(f"--- {time.strftime('%H:%M:%S')} status={status} elapsed={elapsed_h:.2f}h est=${spent_est:.2f} (${dph:.3f}/h)\n{new}", flush=True)
         if logs:
             last_print = tail
             (ROOT / "results/cloud").mkdir(parents=True, exist_ok=True)
             (ROOT / "results/cloud/job_log_tail.txt").write_text("\n".join(l for l in logs.splitlines() if "@P@" not in l)[-200000:])
         # extract every complete payload as it appears (early ones are partial results kept in case later fetches
         # fail); destroy only once the job says it is done
-        got = "PAYLOAD_END" in logs and extract_payload(logs)
+        got = "PAYLOAD_END" in logs and _safe(lambda: extract_payload(logs), False, "payload extraction")
         if got and "FINQA_JOB_DONE" in logs:
             destroy(iid, "job done, payload retrieved")
             return
@@ -279,9 +309,8 @@ def cmd_watch(a):
             destroy(iid, "budget/time cap" + (" (payload retrieved on last fetch)" if got else ""))
             return
         if status in ("exited", "offline", "unknown") and elapsed_h > 0.3:
-            if "FINQA_JOB_DONE" not in logs:
-                print("instance not running; fetching final logs before destroy")
-            destroy(iid, f"status {status}")
+            got = "FINQA_JOB_DONE" in logs or last_chance_payload(iid)   # a stopped container may still serve its log
+            destroy(iid, f"status {status}" + (" (payload retrieved on last fetch)" if got else ""))
             return
         if status in (None, "loading", "created") and elapsed_h > 0.5:
             destroy(iid, "stuck loading > 30 min")

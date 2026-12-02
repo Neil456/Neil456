@@ -95,12 +95,15 @@ FinQA dev (883) is about +1.6–2.0 points; a real but smaller gain may not reac
 ## 8. First run (2026-12-02; details and tables in `REPORT.md` §6.2)
 G0 passed; the re-created SFT model scored FinQA dev prog 77.80 (step 0). Pre-pass: 40,872 samples in 24 min; bands
 A 1,224 / B 860 / C 1,054; pool 1,600 (A 1,156, B 444; FinQA 798, TAT-QA 802). RL-val pass@8 93.0 vs greedy 84.75 →
-headroom 8.25 → G1 GO. GRPO ran 59 steps (122 s/step; deadline-stopped). Training batches: P 0.63 → 0.80, gate failures
-10.7% → 1.0%, entropy ~3x lower, `p_not_official` 0 throughout. Greedy evals (step 0 → step 59): FinQA dev 77.80 → 78.37
-(net +5/883; G3 not met → not adopted), SEC fresh 96.70 → 96.70, FinanceBench 57.69 → 63.46 (+3/52), TAT-QA dev
+headroom 8.25 → G1 GO. GRPO ran 59 steps (≈130 s/step; deadline-stopped). Training batches: P 0.63 → 0.80, gate failures
+10.7% → 1.0%, entropy ~3x lower, `p_not_official` 0 at all 12 logged steps (tripwire never fired). Greedy evals (step 0 → step 59): FinQA dev 77.80 → 78.37
+(net +5/883; G3 could not be computed — per-item results lost — and could only have passed
+if exactly 5 items changed; treated as not adopted), SEC fresh 96.70 → 96.70, FinanceBench 57.69 → 63.46 (+3/52), TAT-QA dev
 81.31 → 85.08 (exploratory; confounded with TAT-QA train exposure). Per-item results were lost with the instance (log
-transport); the job and watcher now emit/extract early payloads and fetch once more before a cap-triggered destroy.
+transport); the job and watcher now emit/extract early payloads and fetch once more before a cap- or status-triggered destroy.
 
-Lessons: (1) the step time is dominated by the forward/backward pass over 8 copies of a ~1.5k-token prompt, not by
-generation; (2) sampled accuracy on the training distribution rose much more than greedy dev accuracy (sharpening);
+Lessons: (1) end-to-end throughput (≈1.0 completions/s) was barely above the HF-generation smoke test, so generation is
+probably not the bottleneck; a back-of-envelope estimate (not profiled) points at the forward/backward pass over 8 copies
+of a ~1.5k-token prompt; (2) entropy and sampled P on in-band training prompts moved far more than greedy dev accuracy,
+which fits sharpening but was not tested (the final RL-val scores were lost);
 (3) the TAT-QA movement needs an SFT/RFT-on-the-same-items control before it can be attributed to RL.

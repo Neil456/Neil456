@@ -6,14 +6,17 @@
 ## 0. TL;DR
 * **Environment reality:** the session container is CPU-only (4 vCPU, 15 GB RAM, no GPU) with no frontier-API keys.
   Mid-session the user authorized a **$10 Vast.ai credit**; all 9B/27B work ran on rented 1x A100 instances (40 GB; the
-  RL run on 80 GB). A self-imposed $8 cap held for the first $4.69; the RL run was then budgeted against the remaining
-  credit (per-run cap $5.20), so total spend is **$9.92 of the $10** (balance $0.08). Paid frontier APIs were **not** used (no keys) — frontier baselines remain pending.
+  RL run on 80 GB). I first set myself an $8 total cap; the work before the RL run cost $4.69. The user then approved
+  using the whole $10 credit ("you can use the $10 credits"), and the RL run was budgeted against the remaining $5.31
+  with a per-run cap of $5.20. It slightly overran that cap (≈ $5.23 by the credit drop) because the watcher priced the
+  run at the listed $0.87/h while billing was ~$1.00/h. Total spend: **$9.92 of the $10** (balance $0.08). Paid frontier APIs were **not** used (no keys) — frontier baselines remain pending.
 * **Built and verified:** canonical data pipeline (FinQA / TAT-QA / ConvFinQA / FinanceBench + a fresh
   SEC-XBRL set), restricted DSL interpreter that reproduces the official FinQA evaluator on **all** gold programs
   (train 6,251 · dev 883 · test 1,147), numeric answer matcher, resumable/cached evaluation runner with
   local + API adapters and budget guards, TRL SFT/GRPO scripts, verifiable reward with adversarial tests,
-  verified synthetic generator, cloud launch kit with hard budget caps, RLVR environment (reward v2, data pool,
-  pre-registered gates). 232 tests pass (4 skip when optional data is absent).
+  verified synthetic generator, cloud launch kit with dollar and time caps (the RL run overran its dollar cap by ~$0.03,
+  §7), RLVR environment (reward v2, data pool,
+  pre-registered gates). 234 tests pass (4 skip when optional data is absent).
 * **Main measured result (GPU, Qwen3.5-9B QLoRA SFT, 1 epoch on FinQA train, full FinQA dev n=883, identical prompt,
   greedy):** raw-answer accuracy **61.7% → 76.0%** (paired +14.3 pts, 95% CI [+11.3, +17.3], McNemar p≈3e-20);
   with the model's program executed by the interpreter (tool-assisted) **41.6% → 77.7%**. On the fresh 2026 SEC
@@ -28,11 +31,13 @@
   p=0.16) but +7.3 pts on the templated SEC set (82.2% → 89.4%, p<1e-6; program-executed 86.8% → 100%) — likely
   template alignment, not broad gains. 1,600 FinQA examples already reach 74.9% vs 76.0% with all 6,160.
 * **RL (GRPO with a hardened verifiable reward, 2026-12-02, §6.2):** environment, data pool and gates worked as designed
-  (1,600 in-band prompts from FinQA + TAT-QA train; RL-val headroom 8.25 pts; no reward hacking: reward paid against the
-  official metric 0 times). But only 59 GRPO steps fit the budget (122 s/step) and FinQA dev `prog` moved
-  **77.80 → 78.37 (+5 of 883), below the pre-registered adoption bar — not adopted.** TAT-QA dev rose 81.3 → 85.1
+  (1,600 in-band prompts from FinQA + TAT-QA train; RL-val headroom 8.25 pts; no reward hacking detected: the tripwire
+  that stops training if reward is ever paid on a completion the official metric scores wrong, checked every step, never
+  fired). But only 59 GRPO steps fit the budget (≈130 s/step) and FinQA dev `prog` moved **77.80 → 78.37 (+5 of 883).
+  The adoption test (G3) could not be computed because per-item results were lost, but from these counts it could only
+  have passed if exactly those 5 answers changed; the run is treated as not adopted.** TAT-QA dev rose 81.3 → 85.1
   (exploratory; confounded by TAT-QA train data in the RL pool). The per-item results were lost with the instance
-  (log transport failure, mitigated in the scripts), so no paired tests were possible.
+  (log transport failure, mitigated in the scripts), so no paired test could be computed for any set.
 * **Cost:** main SFT = 82.6 min on 1x A100 40GB (≈$1.0); GPU work before the RL run (main SFT run, synthetic ablation,
   27B baseline, GRPO smoke test, failed or aborted launches) **$4.69**; the RL run ≈ **$5.23** (5.26 h at $1.00/h);
   total **$9.92 of the $10 credit**. Inference (unoptimized HF batch-8): 0.48 s/question
@@ -247,7 +252,8 @@ document understanding — and is grouped by company for analysis.
     prompts), within-group std ≈0.5, completion length 25–38 tokens (none truncated), and on average **37% of prompts had
     zero reward variance** across their 8 samples (no learning signal). 15 steps are far too few to move accuracy, and no
     adapter was saved, so **no accuracy claim is made for RL**.
-  * **What scaling needs:** vLLM rollouts (5–10x throughput), a prompt-length cap (~2,048 tokens drops ~4% of train) or an
+  * **What scaling needs:** vLLM rollouts (5–10x throughput — *forecast*; the 2026-12-02 run measured ≈1.0 vs 0.8
+    completions/s end to end, about 1.25x, because generation was a small part of each step; see §6.2), a prompt-length cap (~2,048 tokens drops ~4% of train) or an
     80 GB GPU / 4-bit base, prompt filtering by pass rate (drop prompts the SFT model always or never solves), and periodic
     checkpoints. Per-step log: `results/cloud/train_log_grpo_smoke.jsonl`; job logs: `results/cloud/job_log_full_c.txt`.
 * Harness vs weights: the `prog` score is the tool-assisted (interpreter) score and is reported separately from
@@ -256,7 +262,7 @@ document understanding — and is grouped by company for analysis.
 
 ### 6.2 RLVR run with reward v2 (GRPO, 2026-12-02) — design in `docs/RL_ENVIRONMENT.md`
 **Setup.** One rented 1x A100 PCIe 80GB (Vast.ai, billed $1.00/h), image `vllm/vllm-openai:v0.30.0`, TRL 1.19 GRPO
-with vLLM colocate rollouts, job `scripts/cloud/vast_job_rl.sh`. Everything ran in one 5.26 h session (≈ $5.23):
+with vLLM colocate rollouts, job `scripts/cloud/vast_job_rl.sh`. Everything ran on one instance that lived 5.26 h (≈ $5.23 by the credit drop):
 toolchain gate G0 → SFT re-creation → step-0 evals → pass@8 pre-pass → gate G1 → GRPO → final evals.
 
 **Outcome in one line:** GRPO trained cleanly (no reward hacking detected) but only for 59 steps, and moved FinQA dev
@@ -271,8 +277,8 @@ TAT-QA dev rose **+3.8 points** (exploratory, confounded; see below). The per-it
 | pre-pass: 8 samples × 5,109 prompts at T=1.0 | 40,872 completions in 24 min = **28.5 completions/s** (vLLM generation only) |
 | difficulty bands (4,709 train candidates) | A (2–5 of 8 correct) 1,224 · B (1 or 6) 860 · C (7) 1,054 · remainder 0/8 or 8/8 (unused) |
 | GRPO prompt pool after caps | 1,600 = A 1,156 + B 444; FinQA 798 / TAT-QA 802; 160 one-step subtractions |
-| RL-val (400 held-out documents) | sampled pass@8 **93.0%**, greedy pass@1 84.75% → headroom **8.25 pts** (≥ 4 required) → **G1 GO** |
-| GRPO | 59 steps × 128 completions (944 distinct prompts, no repeats) in 127.8 min ≈ **122 s/step**; stopped by the wall-clock deadline at step 59 of 200; the final adapter is the last step (pre-registered, no checkpoint selection) |
+| RL-val (400 prompts from 283 held-out documents) | measured with reward-v2 P: sampled pass@8 **93.0%**, greedy pass@1 84.75% → headroom **8.25 pts** (≥ 4 required) → **G1 GO** (greedy under the official `prog` metric: 85.75%) |
+| GRPO | 59 steps × 128 completions (944 prompt draws: under one pass over the 1,600-prompt pool, so no repeats expected; prompt ids were not logged) in 127.8 min ≈ **130 s/step** (logged step time ≈ 122 s after the 218 s first step); stopped by the wall-clock deadline at step 59 of 200; the final adapter is the last step (pre-registered, no checkpoint selection) |
 | RFT fallback arm | not run (only ~30 min left after GRPO) |
 
 **Training dynamics** (logged every 5 steps; each step is a fresh batch of 16 pool prompts × 8 samples at T=1.0;
@@ -285,8 +291,10 @@ TAT-QA dev rose **+3.8 points** (exploratory, confounded; see below). The per-it
 | token entropy | .085 | .139 | .097 | .111 | .128 | .081 | .059 | .063 | .059 | .028 | .034 | .038 |
 
 Mean P on the first three logged batches 0.63 → last three 0.80; gate failures 10.7% → 1.0%; entropy fell about 3x.
-`p_not_official` (reward paid where the official metric disagrees) stayed **0 at every step** and mean completion length
-stayed 34–42 tokens (no length drift, nothing truncated). Batches differ, so single steps are noisy.
+`p_not_official` (reward paid where the official metric disagrees) was **0 at all 12 logged steps** (1,536 of the 7,552
+completions), and the tripwire that checks it at every step never stopped training. Mean completion length stayed 34–42
+tokens at the logged steps (no length drift); completions over 128 tokens were masked from the loss, but the truncation
+rate was not logged. Batches differ, so single steps are noisy.
 
 **Evaluation, step 0 (re-created SFT) vs GRPO step 59** (vLLM greedy, identical prompts; `prog` = executed program,
 the official metric; counts are correct items):
@@ -296,27 +304,34 @@ the official metric; counts are correct items):
 | FinQA dev (pre-registered primary) | 883 | 77.80 (687) | 78.37 (692) | +5 | 77.12 | 77.35 | **5** (i.e. all changes in RL's favour) |
 | SEC fresh 2026 | 303 | 96.70 (293) | 96.70 (293) | 0 | 86.80 | 87.13 | — |
 | FinanceBench numeric | 52 | 57.69 (30) | 63.46 (33) | +3 | 44.23 | 46.15 | — (cannot reach 0.05 with net +3) |
-| TAT-QA dev (DSL-convertible) | 717 | 81.31 (583) | 85.08 (610) | +27 | 81.45 | 83.68 | 249 (35% of items) |
+| TAT-QA dev (DSL-convertible) | 717 | 81.31 (583) | 85.08 (610) | +27 | 81.45 | 83.68 | any feasible count (≤ 241); two-sided: ≤ 175 |
 
-* **G3 (adoption): not met.** With net +5 on FinQA dev, the pre-registered one-sided test could only pass if at most 5
-  items changed at all; a 59-step policy update changes more answers than that. The on-host G3 file was lost with the
-  instance; we report the run as **not adopted** and make no claim of an RL gain on FinQA. No FinQA test results were
-  seen (the job evaluates the test split only after ADOPT).
-* **TAT-QA dev +3.8 points** is the largest movement, and it would be significant unless more than a third of the items
-  flipped, which is very unlikely — but it is **exploratory and confounded**: TAT-QA dev was not a pre-registered
+* **G3 (adoption): could not be computed.** The on-host G3 file and the per-item predictions were lost. With net +5 on
+  FinQA dev, the pre-registered one-sided test could only have passed if exactly 5 items changed, all in RL's favour
+  (p = 1/32), and the corrected-label guard also held; we consider that very unlikely, treat the run as **not adopted**,
+  and make no claim of an RL gain on FinQA. The job evaluates the FinQA test split only after ADOPT; whether it did so on
+  the host cannot be confirmed, but no test results were retrieved or seen, and none informed any decision.
+* **TAT-QA dev +3.8 points** is the largest movement. From the counts alone (134 step-0 errors, so at most 241
+  discordant items), a one-sided exact McNemar p is at most 0.047 for any flip pattern; a two-sided test, the default for
+  a non-pre-registered endpoint, could be as high as 0.094 and is below 0.05 only if at most 175 items flipped. The exact
+  p is unknown. It is also **exploratory and confounded**: TAT-QA dev was not a pre-registered
   endpoint, and half of the GRPO pool was TAT-QA *train* questions while the SFT model had only seen FinQA. The gain may
   come from exposure to TAT-QA-style questions rather than from RL itself; an SFT/RFT control on the same TAT-QA items is
   needed to separate the two.
-* **Interpretation.** On fresh training batches sampled at T=1, accuracy rose from ~0.63 to ~0.80 and entropy collapsed —
-  the policy sharpened toward answers it already ranked highest. Greedy decoding already picks those answers, so greedy
-  FinQA dev barely moved. This matches the RLVR literature (RL mostly turns pass@k into pass@1) and the measured RL-val
-  headroom (8.25 pts between pass@8 and greedy) bounds what more steps could add. The main practical limiter was
-  throughput: 122 s per 128-completion step allowed 59 steps instead of the planned 200.
-* **Where the time went (estimate).** A GRPO step processed 128/122 ≈ 1.05 completions/s — barely more than the
-  HF-generation smoke test (0.8/s), although vLLM generates at 28.5/s (≈ 5 s of each step). The rest is the policy
-  forward/backward pass over 128 sequences of ~1.6k tokens (≈ 200k tokens per step ≈ 1.7k tokens/s, the same rate as
-  SFT): every one of the 8 completions re-processes its ~1.5k-token prompt. Faster RL here needs shared-prefix
-  logprobs, shorter documents, fewer samples per prompt or a larger GPU, not faster generation.
+* **Interpretation (hypothesis, not tested).** On fresh training batches (in-band prompts, sampled at T=1), P rose
+  from ~0.63 to ~0.80 and entropy fell about 3x. That fits the policy sharpening toward answers it already favoured (the
+  RLVR pattern where pass@k turns into pass@1), which would move greedy accuracy little. This run could not test it: the
+  direct test, the final RL-val greedy and sampled scores, was lost, and training-batch sampled P is not comparable to
+  greedy dev accuracy. The RL-val headroom (8.25 pts between pass@8 and greedy) is a heuristic ceiling for that
+  mechanism, measured on a different distribution, not a bound. The main practical limiter was throughput: ≈130 s per
+  128-completion step allowed 59 steps instead of the planned 200.
+* **Where the time probably went (back-of-envelope estimate, not profiled).** A GRPO step processed 128/130 ≈ 1.0
+  completions/s end to end — barely more than the HF-generation smoke test (0.8/s). The offline pre-pass generated
+  28.5 completions/s, which would be ≈ 5 s per step (colocate rollouts at 0.35 GPU memory are likely slower than that,
+  so this is a lower bound). Most of the rest is plausibly the policy forward/backward pass over 128 sequences of
+  ~1.6k tokens (≈ 200k tokens per step ≈ 1.5–1.6k tokens/s, close to the SFT rate of ≈ 1.8k tokens/s), since each of the
+  8 completions re-processes its ~1.5k-token prompt. If so, shared-prefix logprobs, shorter documents, fewer samples
+  per prompt or a larger GPU would help more than faster generation; the next run should log per-phase timings first.
 
 **Failure — results payload lost.** The job prints its results (per-item predictions, G3 file, full training log,
 pre-pass summary) into the instance log, which the local watcher reads through Vast's log API. From 07:09 UTC log
@@ -324,8 +339,9 @@ fetches returned nothing; at 07:54 the watcher reached its time cap and destroye
 log. What survives is the log tail captured up to 07:09 (`results/cloud/job_log_rl_tail.txt`): every aggregate number
 above except the final RL-val score. The cause on Vast's side is unknown (earlier runs also saw stale log copies).
 Fixed since: the job now prints an early payload after G1 and another after the final evals, the watcher extracts every
-complete payload as it appears, makes one last long fetch before any cap-triggered destroy, reports empty fetches, and
-bills its cap at the observed rate (tests in `tests/test_vast_payload.py`). The robust fix is persistent storage (a
+complete payload as it appears, makes one last long fetch before any cap- or status-triggered destroy, never lets a
+network error skip the destroy (which retries), reports empty fetches, prices its caps at the listed rate × 1.15 or the
+live instance price if higher, and payloads no longer re-ship earlier payloads (tests in `tests/test_vast_payload.py`). The robust fix is persistent storage (a
 private HF repo or bucket), which needs a credential.
 
 ## 7. Cost model (inference) — API list price vs self-hosted
@@ -379,5 +395,5 @@ install, a missing `unzip`); the remainder is storage and rounding.
 * GPU batched decoding (batch 8) can differ from batch-1 decoding on rare near-tie tokens (observed on CPU);
   applied identically to base and SFT.
 * Synthetic data quality is only automatically checked; the human audit sheet is unreviewed.
-* RL run (§6.2): one seed, 59 steps; per-item predictions lost, so its significance statements are bounds from
-  aggregate counts; the TAT-QA gain is confounded with TAT-QA training exposure; no adapter weights were kept.
+* RL run (§6.2): one seed, 59 steps; per-item predictions, the G3 file and the final RL-val score were lost, so its
+  significance statements are bounds from aggregate counts; the TAT-QA gain is confounded with TAT-QA training exposure; no adapter weights were kept.

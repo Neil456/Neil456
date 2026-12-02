@@ -53,3 +53,32 @@ def test_incomplete_payload_rejected(tmp_path, monkeypatch):
     monkeypatch.setattr(vast_run, "PAYLOAD_DIR", "out")
     assert not vast_run.extract_payload("\n".join(lines))
     assert not vast_run.extract_payload("no payload here")
+
+
+def test_last_chance_payload_never_raises(tmp_path, monkeypatch):
+    def boom(*a, **k):
+        raise ConnectionError("network down")
+    monkeypatch.setattr(vast_run, "fetch_logs", boom)
+    monkeypatch.setattr(vast_run, "ROOT", tmp_path)
+    assert vast_run.last_chance_payload(1) is False
+
+
+def test_destroy_retries_then_records(tmp_path, monkeypatch):
+    calls = []
+
+    class R:
+        def __init__(self, code):
+            self.status_code, self.ok = code, 200 <= code < 300
+
+    def api(method, path, **k):
+        calls.append(method)
+        if len(calls) < 3:
+            raise ConnectionError("transient")
+        return R(200)
+    state = {"instance_id": 1}
+    monkeypatch.setattr(vast_run, "api", api)
+    monkeypatch.setattr(vast_run, "load_state", lambda: dict(state))
+    monkeypatch.setattr(vast_run, "save_state", lambda s: state.update(s))
+    monkeypatch.setattr(vast_run.time, "sleep", lambda s: None)
+    vast_run.destroy(1, "test")
+    assert len(calls) == 3 and state["destroyed"] is True

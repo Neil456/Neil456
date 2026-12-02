@@ -44,7 +44,7 @@ for name, d in [("sft", "/workspace/checkpoints/sft_recreate"), ("grpo", "/works
         if os.path.exists(p):
             shutil.copy(p, f"/workspace/payload/{name}_{fn}")
 PY
-  cp /workspace/job.log /workspace/payload/job_log_full.txt 2>/dev/null
+  grep -v '@P@ ' /workspace/job.log > /workspace/payload/job_log_full.txt 2>/dev/null   # never re-ship earlier payloads
   tar czf /workspace/payload.tgz -C /workspace payload
   log "PAYLOAD_BEGIN $(stat -c %s /workspace/payload.tgz) bytes"
   base64 -w 76 /workspace/payload.tgz | nl -ba -nrz -w6 -s ' ' | sed 's/^/@P@ /'

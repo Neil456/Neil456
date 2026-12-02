@@ -5,8 +5,9 @@
   rented A100** with full FinQA-dev / SEC-fresh / FinanceBench evaluation; synthetic-data ablation at 9B; Qwen3.8-27B
   4-bit baseline; GRPO smoke test at 9B; **RLVR environment** (reward v2 with 135 adversarial tests, FinQA + TAT-QA
   train pool with decontamination, pass@8 difficulty banding, pre-registered gates; `docs/RL_ENVIRONMENT.md`) and **one
-  full GRPO run** (REPORT §6.2): 59 steps, FinQA dev prog 77.80 → 78.37 — not adopted; TAT-QA dev 81.3 → 85.1
-  (exploratory). 232 tests pass.
+  full GRPO run** (REPORT §6.2): 59 steps, FinQA dev prog 77.80 → 78.37 — treated as not adopted (G3 could not be
+  computed: per-item results lost); TAT-QA dev 81.3 → 85.1
+  (exploratory). 234 tests pass.
 * GPU spend **$9.92 of the $10 Vast credit** ($0.08 left); all instances destroyed. Results: `REPORT.md`,
   `results/summary.md`, `results/paired_comparisons.json`, `results/cloud/job_log_rl_tail.txt`. Draft PR: Neil456/Neil456#2.
 
@@ -63,17 +64,24 @@ separately. Verify exact model IDs and prices on the providers' pages on the day
 ## Next highest-value experiments (in order)
 1. **Frontier comparison** on FinQA dev val300 + SEC fresh with matched prompt/tools (≈$5–15 total). Decides whether
    "comparable accuracy at ≥30x lower cost" holds.
-2. **Separate "TAT-QA data" from "RL" (cheap, decisive for the +3.8 TAT-QA dev movement).** SFT on FinQA train + the
-   same TAT-QA train items (or RFT on the 2,050 verified self-generated programs the pre-pass already produced:
-   `data/rl/rft_train.jsonl` is rebuilt by `scripts/build_rl_pool.py`), then evaluate on FinQA dev and TAT-QA dev.
-   If SFT/RFT matches GRPO, the gain is data, not RL. ≈ $2 on one A100.
-3. **GRPO, second attempt, only if 2 leaves room.** The first run was limited by step time (122 s for 128 completions,
-   dominated by the forward/backward pass over long prompts, not by generation). Options, cheapest first: 4 samples per
+2. **Separate "TAT-QA data" from "RL" (decisive for the +3.8 TAT-QA dev movement).** The run's 1,600-prompt pool (and
+   which 802 TAT-QA items it held), the pre-pass output and `rft_train.jsonl` were lost with the instance; only aggregate
+   counts survive (`results/cloud/job_log_rl_tail.txt`). Two routes: (a) SFT from the base model on FinQA train plus the
+   TAT-QA train candidates (`data/rl/candidates.jsonl`, rebuilt deterministically by `scripts/build_rl_candidates.py`;
+   not the identical 802 items; ~2,400 TAT-QA items on top of 6,160 FinQA) — one SFT run + evals, ≈ 2–2.5 h ≈ $2–3; (b) RFT, which needs the SFT re-creation
+   (~82 min), a fresh pass@8 pre-pass (~24 min) and `scripts/build_rl_pool.py --prepass ...` to regenerate
+   `rft_train.jsonl`, then RFT + evals — ≈ 3 h ≈ $3.5. Compare with GRPO's TAT-QA dev 85.1; if SFT/RFT matches it, the
+   gain is data, not RL.
+3. **GRPO, second attempt, only if 2 leaves room.** The first run was limited by step time (≈130 s for 128 completions;
+   probably dominated by the forward/backward pass over long prompts rather than generation — a back-of-envelope
+   estimate, not profiled: log per-phase timings first). Options, cheapest first: 4 samples per
    prompt instead of 8 with 32 prompts per step (same compute, more prompts), drop table-irrelevant pre/post text to
    halve prompt length, Liger/fused-loss kernels, and an H100 (~1.6–2x). Keep the pre-registered gates; run the job with
    the fixed payload transport (`scripts/cloud/vast_job_rl.sh`, `scripts/cloud/vast_run.py`) and persistent storage.
-   Expect at most a few points on FinQA dev (RL-val headroom 8.25 pts between pass@8 and greedy bounds it).
-4. **Program-execution deployment**: serve the executed-program answer (FinQA dev 77.8%, SEC 96.7%); fall back to the
+   Forecast: a few points at most on FinQA dev (the RL-val pass@8 − greedy headroom of 8.25 pts is a heuristic ceiling,
+   measured on a different distribution).
+4. **Program-execution deployment**: serve the executed-program answer (FinQA dev 77.7% / SEC 97.0%: original QLoRA SFT,
+   HF batch-8 greedy, REPORT §4; the bf16-LoRA re-creation with vLLM greedy gave 77.8% / 96.7%, REPORT §6.2); fall back to the
    stated answer when the program fails.
 5. Serve with vLLM to measure real throughput and $/1k questions (vLLM greedy evals generated 6–19 answers/s on one
    A100 80GB, excluding model load; the $0.10/1k figure is an HF batch-8 upper bound).
