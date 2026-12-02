@@ -6,7 +6,7 @@
   "dph": 0.8733333333333334,
   "created": 1796179149.850731,
   "max_usd": 5.2,
-  "max_hours": 5.2671755725190845,
+  "max_hours": 4.95,
   "destroyed": false,
   "bad_machine_ids": [
     154697
@@ -60,5 +60,6 @@
       "destroyed_at": 1795728288.5724497,
       "destroy_reason": "phase-C retry done, payload retrieved"
     }
-  ]
+  ],
+  "dph_actual": 1.0
 }
