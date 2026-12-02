@@ -196,7 +196,21 @@ def destroy(iid, why):
 PAYLOAD_DIR = "results/cloud/payload"
 
 
+def last_payload_block(text: str) -> str:
+    """The job may print several payloads (an early one after the final evals, a final one at the end): use the last
+    block that has both its PAYLOAD_BEGIN and PAYLOAD_END lines, so chunks of different payloads never mix."""
+    lines = text.splitlines()
+    ends = [i for i, l in enumerate(lines) if "PAYLOAD_END" in l]
+    for j in range(len(ends) - 1, -1, -1):
+        lo = ends[j - 1] + 1 if j else 0
+        begins = [i for i in range(lo, ends[j]) if "PAYLOAD_BEGIN" in lines[i]]
+        if begins:   # a block whose BEGIN was cut off by the log tail is skipped (it cannot be complete)
+            return "\n".join(lines[begins[-1]:ends[j] + 1])
+    return ""
+
+
 def extract_payload(text: str) -> bool:
+    text = last_payload_block(text)
     chunks = {}
     for l in text.splitlines():
         m = re.search(r"@P@ (\d{6}) ([A-Za-z0-9+/=]+)\s*$", l)
@@ -220,31 +234,49 @@ def extract_payload(text: str) -> bool:
     return True
 
 
+def last_chance_payload(iid) -> bool:
+    """Before a cap-triggered destroy: one long log fetch, so a payload printed late is not lost with the container.
+    (Run of 2026-12-02: log fetches returned nothing for the last 40 min and the payload went down with the instance.)"""
+    for tail in ("60000", "30000"):
+        logs = fetch_logs(iid, tail=tail, wait_s=240)
+        if logs:
+            (ROOT / "results/cloud/job_log_tail.txt").write_text("\n".join(l for l in logs.splitlines() if "@P@" not in l)[-200000:])
+            if "PAYLOAD_END" in logs and extract_payload(logs):
+                return True
+    return False
+
+
 def cmd_watch(a):
     s = load_state()
     iid = s["instance_id"]
-    last_print = ""
+    dph = max(s["dph"], s.get("dph_actual") or 0)   # bill at the higher of the offer price and the observed rate
+    last_print, n_empty = "", 0
     while True:
         inst = show(iid)
         status = (inst or {}).get("actual_status") or (inst or {}).get("cur_state")
         elapsed_h = (time.time() - s["created"]) / 3600
-        spent_est = elapsed_h * s["dph"]
+        spent_est = elapsed_h * dph
         logs = fetch_logs(iid) if status == "running" else ""
-        if "FINQA_JOB_DONE" in logs or "PAYLOAD_END" in logs:
-            logs = fetch_logs(iid, tail="30000", wait_s=300)  # full payload
+        if "FINQA_JOB_DONE" in logs or "PAYLOAD_BEGIN" in logs or "PAYLOAD_END" in logs:
+            logs = fetch_logs(iid, tail="30000", wait_s=300) or logs  # full payload
         prog = [l for l in logs.splitlines() if l.startswith(("[finqa-job", "[finqa-rl", "[grpo", "[vllm]", "[sft]", "G0", "G1")) or "'loss'" in l or "eval_loss" in l]
         tail = "\n".join(prog[-6:])
-        new = tail if tail != last_print else "(no new job lines)"
+        n_empty = 0 if logs else n_empty + 1
+        new = (tail if tail != last_print else "(no new job lines)") if logs else f"(log fetch returned nothing; {n_empty} in a row)"
         print(f"--- {time.strftime('%H:%M:%S')} status={status} elapsed={elapsed_h:.2f}h est=${spent_est:.2f}\n{new}", flush=True)
-        last_print = tail
         if logs:
+            last_print = tail
             (ROOT / "results/cloud").mkdir(parents=True, exist_ok=True)
             (ROOT / "results/cloud/job_log_tail.txt").write_text("\n".join(l for l in logs.splitlines() if "@P@" not in l)[-200000:])
-        if "FINQA_JOB_DONE" in logs and extract_payload(logs):
+        # extract every complete payload as it appears (early ones are partial results kept in case later fetches
+        # fail); destroy only once the job says it is done
+        got = "PAYLOAD_END" in logs and extract_payload(logs)
+        if got and "FINQA_JOB_DONE" in logs:
             destroy(iid, "job done, payload retrieved")
             return
         if spent_est + 0.3 >= s["max_usd"] or elapsed_h >= s["max_hours"] + 0.25:
-            destroy(iid, "budget/time cap")
+            got = status == "running" and last_chance_payload(iid)
+            destroy(iid, "budget/time cap" + (" (payload retrieved on last fetch)" if got else ""))
             return
         if status in ("exited", "offline", "unknown") and elapsed_h > 0.3:
             if "FINQA_JOB_DONE" not in logs:

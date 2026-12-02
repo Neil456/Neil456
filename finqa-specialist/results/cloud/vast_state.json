@@ -7,7 +7,7 @@
   "created": 1796179149.850731,
   "max_usd": 5.2,
   "max_hours": 4.95,
-  "destroyed": false,
+  "destroyed": true,
   "bad_machine_ids": [
     154697
   ],
@@ -61,5 +61,7 @@
       "destroy_reason": "phase-C retry done, payload retrieved"
     }
   ],
-  "dph_actual": 1.0
+  "dph_actual": 1.0,
+  "destroy_reason": "budget/time cap",
+  "destroyed_at": 1796198086.2410545
 }

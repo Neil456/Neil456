@@ -170,6 +170,7 @@ cp data/rl/gate1.json results/rl/gate1.json
 G1=$(python3 -c "import json; print(json.load(open('data/rl/gate1.json'))['GO'])")
 [ "$MODE" = grpo ] && [ "$G1" != True ] && { log "G1: NO-GO for GRPO -> RFT arm"; MODE=rft; }
 log "G1=$G1 MODE=$MODE"
+payload   # early payload (step-0 evals, pre-pass summary, G1): later payloads supersede it
 
 # ---------------- (5) GRPO under the budget deadline ----------------
 RESERVE_S=${RESERVE_S:-2700}   # final merge + evals + G3 + payload
@@ -195,7 +196,7 @@ PY
   fi
   if [ -d "$FIN" ]; then
     python scripts/merge_lora.py --base $MS --adapters $FIN --out $MR 2>&1 | grep -E "\[merge\]|Error" | cut -c1-300
-    log "final evals (GRPO)"; VTIMEOUT=$(( $(left) / 6 > 300 ? $(left) / 6 : 300 )) ev $MR q35-9b_rl1; g3 q35-9b_rl0 q35-9b_rl1
+    log "final evals (GRPO)"; VTIMEOUT=$(( $(left) / 6 > 300 ? $(left) / 6 : 300 )) ev $MR q35-9b_rl1; g3 q35-9b_rl0 q35-9b_rl1; payload
     if [ $(left) -gt 1200 ] && [ "$(python3 -c "import json; print(json.load(open('results/rl/g3_q35-9b_rl1.json'))['G3']['ADOPT'])")" = True ]; then
       # pre-registered confirmatory run: FinQA TEST, once, only after the configuration is frozen and adopted on dev
       log "G3 ADOPT -> confirmatory FinQA test (run once)"
