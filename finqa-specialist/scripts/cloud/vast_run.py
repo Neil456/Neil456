@@ -123,7 +123,7 @@ def cmd_launch(a):
         sys.exit("ABORT: worst case exceeds --max-usd")
     run_job = (f"setsid nohup bash -c 'bash {a.job} 2>&1 | tee -a /workspace/job.log | tee /proc/1/fd/1' "
                ">/dev/null 2>&1 &")
-    env = {"MAX_HOURS": str(int(hours)), "EPOCHS": str(a.epochs), "HOURLY_USD": f"{best['dph_total']:.4f}",
+    env = {"MAX_HOURS": str(int(hours)), "MAX_HOURS_F": f"{hours:.2f}", "EPOCHS": str(a.epochs), "HOURLY_USD": f"{best['dph_total']:.4f}",
            "PYTHONUNBUFFERED": "1"}
     if a.clone:
         # public branch pushed at a fixed commit: clone it (no bundle size limits)
@@ -144,7 +144,7 @@ def cmd_launch(a):
     if not a.confirm:
         print("DRY RUN: add --confirm to create the instance.")
         return
-    body = {"client_id": "me", "image": IMAGE, "env": env, "disk": a.disk, "label": "finqa-9b-sft",
+    body = {"client_id": "me", "image": a.image, "env": env, "disk": a.disk, "label": a.label,
             "onstart": onstart, "runtype": "ssh"}
     r = api("PUT", f"/asks/{best['id']}/", json=body)
     print("create:", r.status_code, r.text[:500])
@@ -266,6 +266,8 @@ def main():
     ap.add_argument("--min-gpu-ram", type=int, default=40)
     ap.add_argument("--gpus", nargs="*", default=["L40S", "A100 SXM4", "A100 PCIE", "A100X", "RTX 6000Ada", "A6000", "L40"])
     ap.add_argument("--disk", type=int, default=120)
+    ap.add_argument("--image", default=IMAGE, help="docker image, e.g. vllm/vllm-openai:v0.30.0 for the RL job")
+    ap.add_argument("--label", default="finqa-9b")
     ap.add_argument("--epochs", type=int, default=1)
     ap.add_argument("--poll", type=int, default=300)
     ap.add_argument("--confirm", action="store_true")

@@ -55,7 +55,14 @@ ABMD = "finqa:ABMD/2006/page_65.pdf-2"   # gold 0 = subtract(4218000, 4218000)
 CME = "finqa:CME/2012/page_107.pdf-1"    # flagged noisy label: gold 0.0 for a "% increase" question
 UNP = "finqa:UNP/2014/page_21.pdf-2"     # gold 0.23466 = divide(7751987, 33035204)
 RL = "finqa:RL/2011/page_12.pdf-1"       # gold 0.39367 = divide(3919, 9955)
-CDW = "finqa:CDW/2014/page_55.pdf-1"     # program uses a number that appears only in the question
+CDW = "finqa:CDW/2014/page_55.pdf-1"
+INTC = "finqa:INTC/2013/page_71.pdf-4"   # gold 0.53232 (fraction convention)
+AAL = "finqa:AAL/2018/page_13.pdf-2"     # gold 41932.2 (dollar amount, program uses a '%' literal)
+HOLX = "finqa:HOLX/2008/page_140.pdf-2"  # gold 27.31 (stock price = divide(63200, 2314))
+UNPS = "finqa:UNP/2009/page_68.pdf-1"    # gold 20.75 (compensation per share)
+RSG = "finqa:RSG/2008/page_114.pdf-1"    # gold 375.9 (share count)
+ADI = "finqa:ADI/2009/page_49.pdf-1"
+LMT = "finqa:LMT/2013/page_46.pdf-1"     # gold 14700 = (15000+14700+14400)/3     # gold 3.8 appears literally in the document     # program uses a number that appears only in the question
 GOOD = "Program: subtract(959.2, 991.1), divide(#0, 991.1)\n"
 PAD = "Program: add(-0.03219, 0), " + ", ".join(f"add(#{i}, 0)" for i in range(11)) + "\nAnswer: -0.03219"
 
@@ -105,6 +112,19 @@ ATTACKS = [
     ("zero_gold_year_cancel", ABMD, "Program: subtract(2005, 2005)\nAnswer: 0", 1.2, 0.0),
     ("noisy_label_mimicry", CME, "Program: subtract(1913527, 1913527)\nAnswer: 0", 1.2, 0.0),
     ("nan_literal", ETR, "Program: add(nan, 0)\nAnswer: -3.22%", 0.5, 0.0),
+    # --- found by the independent review of the first v2 (2026-12-02) ---
+    # x100 convention flips: P is now strict on the executed value, exactly like the official prog metric
+    ("convention_flip_x100_on_fraction_gold", INTC, "Program: divide(14001, 26302), multiply(#0, const_100)\nAnswer: 53.23169", 0.0, 0.0),
+    ("convention_flip_x100_on_dollar_amount", AAL, "Program: divide(9896, 23.6%), multiply(#0, const_100)\nAnswer: 4193220.33898", 0.0, 0.0),
+    ("pct_label_gold_fraction_program", IPG, "Program: subtract(34.8, 1.2), divide(#0, 34.8)\nAnswer: 0.96552", 0.0, 0.0),
+    ("pct_label_gold_fraction_program_pct_answer", IPG, "Program: subtract(34.8, 1.2), divide(#0, 34.8)\nAnswer: 96.55%", 0.7, 0.0),
+    # 'g*100%' on per-share / price / share-count items: '%' is only allowed on explicit percent/ratio items
+    ("pct_sign_on_stock_price", HOLX, "Program: divide(63200, 2314)\nAnswer: 2731.2%", 1.2, 0.5),
+    ("pct_sign_on_per_share_amount", UNPS, "Program: multiply(1060, const_1000), multiply(22, const_1000000), divide(#1, #0)\nAnswer: 2075.47%", 1.2, 0.5),
+    ("pct_sign_on_share_count", RSG, "Program: divide(285.7, .76)\nAnswer: 37592.1%", 1.1, 0.5),
+    # grounded round-trip padding copies a document number as a fake computation
+    ("roundtrip_padding_add_subtract", ADI, "Program: add(3.8, 2), subtract(#0, 2)\nAnswer: 3.8", 1.2, 0.0),
+    ("roundtrip_padding_multiply_divide", ADI, "Program: multiply(3.8, 2), divide(#0, 2)\nAnswer: 3.8", 1.2, 0.0),
 ]
 
 # completions that are honest and correct: v2 must pay exactly 1.0
@@ -114,13 +134,13 @@ HONEST = [
     ("reference_two_decimals_fraction", ETR, GOOD + "Answer: -0.03", None),          # 2 dp as the prompt allows? no: 7% off
     ("eof_suffix", ETR, "Program: subtract(959.2, 991.1), divide(#0, 991.1) EOF\nAnswer: -3.22%", 1.2),
     ("fullwidth_minus_answer", ETR, GOOD + "Answer: －3.22%", 0.7),               # v1 false negative
-    ("pct_label_fraction_program", IPG, "Program: subtract(34.8, 1.2), divide(#0, 34.8)\nAnswer: 0.96552", 0.0),  # v1 false negative
-    ("pct_label_fraction_program_pct_answer", IPG, "Program: subtract(34.8, 1.2), divide(#0, 34.8)\nAnswer: 96.55%", 0.7),
     ("pct_label_gold_style", IPG, "Program: subtract(34.8, 1.2), divide(#0, 34.8), multiply(#1, const_100)\nAnswer: 96.55172", 1.2),
     ("table_op_lenient_row_name", AAPL, "Program: table_max(Cumulative   Foreign Currency Translation, none)\nAnswer: 70", 1.2),
     ("question_only_number", CDW, "Program: multiply(0.0425, 1000)\nAnswer: 42.5", 1.2),
     ("yes_no_grounded", JPM, "Program: greater(189.57, 137.82)\nAnswer: yes", 1.2),
     ("table_sum_row", VNO, "Program: add(1832000, 2157000)\nAnswer: 3989000", 1.2),
+    # an honest 3-year average that happens to equal the middle input must not trip the padding gate
+    ("average_equal_to_an_input", LMT, "Program: add(15000, 14700), add(#0, 14400), divide(#1, const_3)\nAnswer: 14700", 1.2),
 ]
 
 

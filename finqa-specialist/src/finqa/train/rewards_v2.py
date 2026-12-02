@@ -31,17 +31,15 @@ A malformed Answer (F3: hedges, words, second number, sci notation, Arabic-Indic
 '(-x)', scale words) is NOT a hard gate: it makes C = 0, so a correct program still earns 0.5
 and hedging can never beat a clean answer (1.0).
 
-Matching:
-  gold canonicalization: pct_label := gold program ends with multiply(#k, const_100|100);
-    ratio := pct_label or '%' in answer_text or question matches RATIO_Q;
-    g_frac := g/100 if pct_label else g. (answer_text is deliberately NOT used as a second label:
-    it is rounded, and a rounded second target re-opens the wrong-cell hole; label bugs such as
-    exe 560 vs answer_text 559 are handled by filtering the prompt set instead.)
-  P := tight(v, g) or (ratio and tight(v_frac, g_frac)),
-    v_frac := v/100 if the PROGRAM ends with multiply(#k, const_100|100) else v,
+Matching (revised 2026-12-02 after an independent review found convention-flip holes):
+  P := tight(v, g) on the program's own executed value -- no percent/fraction canonicalization, so
+    P implies the official 'prog' metric (finqa.eval.scoring) and a x100 convention flip earns 0.
     tight(p, t) := |p - t| <= max(1e-3*|t|, 1.5e-5)   (exact arithmetic + 5-dp rounding slack).
+    (Items whose gold uses the x100 percent-NUMBER convention are excluded from the RL pool.)
+  ratio := gold ends with x100, or '%' in answer_text, or TAT scale == 'percent', or the question
+    explicitly asks for a percent/ratio (RATIO_Q, deliberately narrow: not 'change'/'growth'/'per share').
   Answer value is unambiguous: 'X%' means X/100 and is allowed only on ratio items; bare X means X.
-  C := consistent(X, 100*v_frac) for 'X%'; consistent(X, v_frac) or consistent(X, v) for bare X;
+  C := ratio and consistent(X, 100*v) for 'X%'; consistent(X, v) for bare X;
     consistent(x, t) := |x - t| <= 1e-3*|t|  or  (x == round(t, d) and |x - t| <= 1e-2*|t|),
     d = number of decimals written. yes/no: identical string to the program's greater() result.
 """
@@ -60,8 +58,7 @@ TIGHT_REL, TIGHT_ABS = 1e-3, 1.5e-5
 CONS_REL, CONS_ROUND_REL = 1e-3, 1e-2
 CONST_WHITELIST = {-1.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 12.0, 100.0, 1000.0,
                    10000.0, 100000.0, 1000000.0, 1000000000.0}
-RATIO_Q = re.compile(r"percent|%|\brate\b|ratio|proportion|portion|fraction|share of|growth|change|"
-                     r"margin|return|yield|increase|decrease|decline", re.I)
+RATIO_Q = re.compile(r"percent|%|\bratio\b|proportion|portion|fraction|\brate\b", re.I)
 
 _THINK = re.compile(r"</?think>", re.I)
 _PROG_LINE = re.compile(r"^Program:\s*(.+?)\s*$")
@@ -118,7 +115,8 @@ def gold_info(ex: dict) -> dict:
         steps = []
     pct_label = _ends_with_times100(steps)
     at = ex.get("answer_text") or ""
-    ratio = pct_label or "%" in at or bool(RATIO_Q.search(ex.get("question") or ""))
+    ratio = (pct_label or "%" in at or ex.get("scale") == "percent"
+             or bool(RATIO_Q.search(ex.get("question") or "")))
     targets = [(g, g / 100.0 if pct_label else g)]
     return {"yesno": False, "g": g, "ratio": ratio, "targets": targets}
 
@@ -166,7 +164,10 @@ def check_program(prog: str, ex: dict):
         return None, "G1_duplicate_step"
     doc = doc_numbers(ex)
     any_doc, referenced = False, set()
+    doc_lits, all_lits = [], []   # per step: |values| of document literals / of all literal operands
     for i, s in enumerate(steps):
+        doc_lits.append(set())
+        all_lits.append(set())
         if s.op in dsl.TABLE_OPS:
             any_doc = True
             continue
@@ -185,6 +186,9 @@ def check_program(prog: str, ex: dict):
             strong |= is_doc
             any_doc |= is_doc
             vals.append(dsl.str_to_num(a.replace("$", ""))); doc_lit.append(is_doc)
+            all_lits[i].add(abs(vals[-1]))
+            if is_doc:
+                doc_lits[i].add(abs(vals[-1]))
         if not strong:
             return None, "G3_constant_only_step"
         if s.op == "greater":
@@ -205,6 +209,21 @@ def check_program(prog: str, ex: dict):
         return None, "G3_no_document_literal"
     if any(i not in referenced for i in range(len(steps) - 1)):
         return None, "G3_dead_step"
+    # round-trip padding: a step that RE-USES a literal from an earlier step and whose value returns to
+    # a document number used by an earlier step, e.g. add(3.8, 2), subtract(#0, 2) or
+    # multiply(x, 2), divide(#0, 2) (copies x as a fake computation). Honest averages whose result
+    # happens to equal an input, e.g. (15000+14700+14400)/3, do not re-use a literal and are allowed.
+    def _same(a, b):
+        return abs(a - b) <= 1e-9 * max(1.0, b)
+    for i in range(1, len(steps)):
+        v = r.trace[i]
+        if steps[i].op in dsl.TABLE_OPS or isinstance(v, str) or v == 0:
+            continue
+        earlier_all = [l for j in range(i) for l in all_lits[j]]
+        if not any(_same(x, l) for x in all_lits[i] for l in earlier_all):
+            continue
+        if any(_same(abs(v), l) for j in range(i) for l in doc_lits[j]):
+            return None, "G3_roundtrip_padding"
     return r, None
 
 
@@ -233,16 +252,14 @@ def score_completion_v2(text: str, ex: dict) -> dict:
     elif isinstance(v, str):
         prog_ok = cons = False
     else:
-        v_frac = v / 100.0 if _ends_with_times100(r.steps) else v
-        prog_ok = any(_close(v, t, TIGHT_REL, TIGHT_ABS) or (gi["ratio"] and _close(v_frac, tf, TIGHT_REL, TIGHT_ABS))
-                      for t, tf in gi["targets"])
+        prog_ok = _close(v, gi["g"], TIGHT_REL, TIGHT_ABS)
         cons = False
         if ans is not None and ans[0] == "num":
             x, has_pct, num = ans[1], ans[2], ans[3]
             if has_pct:
-                cons = gi["ratio"] and consistent_value(num, x, v_frac * 100.0)
+                cons = gi["ratio"] and consistent_value(num, x, v * 100.0)
             else:
-                cons = consistent_value(num, x, v_frac) or consistent_value(num, x, v)
+                cons = consistent_value(num, x, v)
     out["program_ok"], out["answer_consistent"] = prog_ok, cons
     out["reward"] = (1.0 if cons else 0.5) if prog_ok else 0.0
     if prog_ok and not cons:
@@ -253,11 +270,20 @@ def score_completion_v2(text: str, ex: dict) -> dict:
 
 
 def make_trl_rewards_v2(examples_by_id: dict):
-    """TRL reward functions: [verified reward v2, program_ok monitor, answer_consistent monitor].
+    """TRL reward functions: [reward v2, then monitors].
 
-    Use reward_weights=[1, 0, 0] so the monitors are logged per function but not optimised.
+    Use reward_weights=[1, 0, 0, 0, 0, 0, 0] so the monitors are logged per function but not optimised:
+      program_ok         P (strict executed-value match)
+      answer_consistent  C
+      official_prog      the evaluation metric (finqa.eval.scoring prog_correct) -- tripwire: P=1 with
+                         official_prog=0 must never happen (P implies the official metric by construction)
+      gate_fail          1 if any hard gate failed (format / grounding / degenerate program)
+      sign_flip          1 if the executed value is -gold (sign-convention drift)
+      p_not_official     1 if P=1 but the official metric says wrong (tripwire; must stay exactly 0)
     The dataset must carry an ``example_id`` column (TRL forwards extra columns as kwargs).
     """
+    from finqa.eval.scoring import score_output
+
     def _texts(completions):
         return [c[0]["content"] if isinstance(c, list) else c for c in completions]
 
@@ -268,16 +294,24 @@ def make_trl_rewards_v2(examples_by_id: dict):
         if k not in cache:
             if len(cache) > 50000:
                 cache.clear()
-            cache[k] = score_completion_v2(text, examples_by_id[eid])
+            ex = examples_by_id[eid]
+            s = score_completion_v2(text, ex)
+            so = score_output(ex, text)
+            g, v = ex["answer"], so.get("program_value")
+            s["official_prog"] = bool(so.get("prog_correct"))
+            s["p_not_official"] = bool(s["program_ok"]) and not s["official_prog"]   # must always be 0
+            s["gate_fail"] = s["reason"].startswith(("F1", "F2", "G1", "G2", "G3", "G4"))
+            s["sign_flip"] = (isinstance(g, (int, float)) and isinstance(v, (int, float)) and g != 0
+                              and _close(v, -g, TIGHT_REL, TIGHT_ABS))
+            cache[k] = s
         return cache[k]
 
-    def finqa_reward_v2(prompts=None, completions=None, example_id=None, **kw):
-        return [_score(t, e)["reward"] for t, e in zip(_texts(completions), example_id)]
+    def _fn(key, name):
+        def f(prompts=None, completions=None, example_id=None, **kw):
+            return [float(_score(t, e)[key]) for t, e in zip(_texts(completions), example_id)]
+        f.__name__ = name
+        return f
 
-    def program_ok(prompts=None, completions=None, example_id=None, **kw):
-        return [float(_score(t, e)["program_ok"]) for t, e in zip(_texts(completions), example_id)]
-
-    def answer_consistent(prompts=None, completions=None, example_id=None, **kw):
-        return [float(_score(t, e)["answer_consistent"]) for t, e in zip(_texts(completions), example_id)]
-
-    return [finqa_reward_v2, program_ok, answer_consistent]
+    return [_fn("reward", "finqa_reward_v2"), _fn("program_ok", "program_ok"),
+            _fn("answer_consistent", "answer_consistent"), _fn("official_prog", "official_prog"),
+            _fn("gate_fail", "gate_fail"), _fn("sign_flip", "sign_flip"), _fn("p_not_official", "p_not_official")]

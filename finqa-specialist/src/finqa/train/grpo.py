@@ -138,8 +138,33 @@ def main():
         reward_funcs = make_trl_rewards_v2(by_id)  # [reward, program_ok monitor, answer_consistent monitor]
     else:
         reward_funcs = [make_trl_reward(by_id)]
+    class Deadline(TrainerCallback):
+        """Stop + save at a wall-clock deadline (budget guard): cfg max_train_hours or env GRPO_DEADLINE_EPOCH."""
+        def __init__(self):
+            import os
+            t = time.time() + cfg["max_train_hours"] * 3600 if cfg.get("max_train_hours") else None
+            env = os.environ.get("GRPO_DEADLINE_EPOCH")
+            self.deadline = min(x for x in (t, float(env) if env else None) if x) if (t or env) else None
+
+        def on_step_end(self, a, state, control, **kw):
+            if self.deadline and time.time() > self.deadline:
+                print(f"[grpo] deadline reached at step {state.global_step}; saving and stopping", flush=True)
+                control.should_training_stop = True
+                control.should_save = True
+            return control
+
+    class Tripwire(TrainerCallback):
+        """Halt if reward v2's P ever exceeds the official metric (P must imply official prog correctness)."""
+        def on_log(self, a, state, control, logs=None, **kw):
+            if logs and logs.get("rewards/p_not_official/mean", 0) > 0:
+                print(f"[grpo] TRIPWIRE: reward credited a program the official metric rejects "
+                      f"(step {state.global_step}); stopping", flush=True)
+                control.should_training_stop = True
+                control.should_save = True
+            return control
+
     trainer = GRPOTrainer(model=model, reward_funcs=reward_funcs, args=gargs, train_dataset=ds,
-                          processing_class=tok, peft_config=lcfg, callbacks=[JsonlLogger()])
+                          processing_class=tok, peft_config=lcfg, callbacks=[JsonlLogger(), Deadline(), Tripwire()])
     t0 = time.time()
     ckpts = sorted(out_dir.glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[-1]))
     trainer.train(resume_from_checkpoint=str(ckpts[-1]) if ckpts else None)
