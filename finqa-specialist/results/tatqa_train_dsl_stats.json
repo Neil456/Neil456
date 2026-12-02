@@ -1,0 +1,69 @@
+{
+ "counts": {
+  "accounting_negative_used": 34,
+  "arithmetic": 5538,
+  "dropped_x100": 1,
+  "exact": 5299,
+  "kept": 5519,
+  "kept_fully_grounded": 5471,
+  "kept_ungrounded_literal": 48,
+  "literal_grounding_rate": 0.9956,
+  "parse:bad char": 18,
+  "parse:too many steps": 1,
+  "pct_points": 151,
+  "round_ok": 64,
+  "round_ok_pct_points": 4,
+  "skip_count": 305,
+  "skip_span": 2632,
+  "total": 8475
+ },
+ "kept_fraction_of_arithmetic": 0.9966,
+ "failure_examples": {
+  "parse:bad char": [
+   [
+    "tatqa:33d25508-280a-4cb8-8b33-356b8a19d758",
+    "159 millions / 1,068,645 thousands",
+    0.14880000000000002,
+    "percent"
+   ],
+   [
+    "tatqa:4db569fc-d0c9-4fcb-8d60-6cd892d631cb",
+    "1,309*1million/261,755,983",
+    5.0,
+    ""
+   ],
+   [
+    "tatqa:4bed22fe-3ab2-4196-ae77-6c3f35cce014",
+    "20.1 million - 16.8 million ",
+    3.3,
+    "million"
+   ],
+   [
+    "tatqa:a3912857-5f6a-4b02-ad7e-be47e3e60f6f",
+    "2.8 billion /4,731 million",
+    0.5918,
+    "percent"
+   ],
+   [
+    "tatqa:9b72b5d2-0c52-4c8e-94c0-622dc8daab40",
+    "125,843 million - 38.1 billion ",
+    87743.0,
+    "million"
+   ],
+   [
+    "tatqa:be47e327-6817-4eeb-8cb4-dd5e55d5fe83",
+    "(($1.3 billion +$1.0 billion +$715 million)/3)",
+    1005.0,
+    "million"
+   ]
+  ],
+  "parse:too many steps": [
+   [
+    "tatqa:0ccce335-dd41-498d-938a-cf526b7f6357",
+    "((724.8+479.4+86.5+121.8)-(655.4+445.8-168.9+105.1+202.6))/(655.4+445.8-168.9+105.1+202.6) ",
+    0.1391,
+    "percent"
+   ]
+  ]
+ }
+}

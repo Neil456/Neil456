@@ -1,0 +1,40 @@
+# GRPO / RLVR on the re-created 9B SFT model (merged) with verifiable reward v2 (src/finqa/train/rewards_v2.py).
+# Design + review: docs/RL_ENVIRONMENT.md. One 80 GB GPU, vLLM colocate rollouts, fresh LoRA, fully on-policy.
+model: /workspace/merged_sft                 # SFT adapter merged into Qwen3.5-9B@c202236 (scripts/merge_lora.py)
+train_files: [data/processed/finqa_train.jsonl, data/processed/tatqa_train_dsl.jsonl]
+include_ids_file: data/rl/pool_inband_ids.txt  # pass-rate-filtered pool (scripts/build_rl_pool.py); order = priority
+max_prompt_tokens: 2048                       # guard (the pool is already capped)
+reward: v2
+reward_weights: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # reward + 6 logged monitors (never optimised)
+num_generations: 8
+per_device_batch_size: 8                      # one group per micro-step
+grad_accum: 16                                # 16 prompts x 8 = 128 completions per optimizer step
+num_iterations: 1                             # fully on-policy
+max_completion_length: 128                    # SFT outputs average ~31 tokens
+mask_truncated_completions: true
+temperature: 1.0
+top_p: 1.0
+loss_type: dapo
+beta: 0.0
+epsilon: 0.2
+epsilon_high: 0.28
+scale_rewards: batch                          # discrete {0, 0.5, 1} rewards: group-std scaling inflates tiny gaps
+learning_rate: 1.0e-5                         # LoRA RL (1e-6 in the smoke run was a full-FT value)
+scheduler: constant_with_warmup
+warmup_steps: 5
+max_grad_norm: 1.0
+max_steps: 200                                # upper bound; the job's wall-clock deadline (budget) stops earlier
+save_steps: 25
+save_total_limit: 2
+lora_r: 16
+lora_alpha: 32
+target_modules: all-linear
+bf16: true
+gradient_checkpointing: true
+use_vllm: true
+vllm_mode: colocate
+vllm_gpu_memory_utilization: 0.35
+vllm_max_model_length: 2304
+log_completions: false
+seed: 0
+output_dir: /workspace/checkpoints/grpo_rl

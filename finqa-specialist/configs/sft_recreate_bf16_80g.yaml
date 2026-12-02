@@ -1,0 +1,28 @@
+# Re-create the 9B SFT model (the original adapter was not retrieved). Same data/recipe as configs/sft_gpu_q35_9b.yaml
+# (6,160 FinQA train, LoRA r32/a64 all-linear, lr 1e-4 cosine, eff. batch 16, 1 epoch) but bf16 LoRA instead of 4-bit
+# QLoRA on an 80 GB GPU (faster). It is a new model: RL is compared against ITS step-0 evaluation, never against the
+# published 76.0 / 77.7 numbers.
+model: Qwen/Qwen3.5-9B
+revision: c202236235762e1c871ad0ccb60c8ee5ba337b9a
+train_files: [data/processed/finqa_train.jsonl]
+max_train_examples: null
+max_length: 4096
+seed: 0
+load_in_4bit: false
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.05
+target_modules: all-linear
+learning_rate: 1.0e-4
+per_device_batch_size: 4
+grad_accum: 4
+epochs: 1
+warmup_ratio: 0.03
+scheduler: cosine
+logging_steps: 5
+save_steps: 100
+save_total_limit: 2
+gradient_checkpointing: true
+bf16: true
+optim: adamw_torch
+output_dir: /workspace/checkpoints/sft_recreate

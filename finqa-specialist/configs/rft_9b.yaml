@@ -1,0 +1,25 @@
+# Rejection-sampling fine-tuning (RFT / expert iteration) arm: SFT on the model's own verified programs for in-band
+# RL prompts (data/rl/rft_train.jsonl, built by scripts/build_rl_pool.py; answer := executed value). Fallback when
+# GRPO cannot run, or a cheap comparison arm when budget remains.
+model: /workspace/merged_sft
+train_files: [data/rl/rft_train.jsonl]
+max_length: 4096
+seed: 0
+load_in_4bit: false
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.0
+target_modules: all-linear
+learning_rate: 5.0e-5
+per_device_batch_size: 4
+grad_accum: 4
+epochs: 1
+warmup_ratio: 0.03
+scheduler: cosine
+logging_steps: 5
+save_steps: 1000
+save_total_limit: 1
+gradient_checkpointing: true
+bf16: true
+optim: adamw_torch
+output_dir: /workspace/checkpoints/rft

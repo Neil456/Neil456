@@ -1,0 +1,29 @@
+{
+ "counts": {
+  "accounting_negative_used": 2,
+  "arithmetic": 718,
+  "exact": 677,
+  "kept": 717,
+  "kept_fully_grounded": 714,
+  "kept_ungrounded_literal": 3,
+  "literal_grounding_rate": 0.9982,
+  "parse:bad char": 1,
+  "pct_points": 30,
+  "round_ok": 8,
+  "round_ok_pct_points": 2,
+  "skip_count": 32,
+  "skip_span": 323,
+  "total": 1073
+ },
+ "kept_fraction_of_arithmetic": 0.9986,
+ "failure_examples": {
+  "parse:bad char": [
+   [
+    "tatqa:c4a0f2ab-d7d0-448a-b5f7-85310e5e3427",
+    "60.3 million + 32,137 thousand ",
+    92437.0,
+    "thousand"
+   ]
+  ]
+ }
+}
