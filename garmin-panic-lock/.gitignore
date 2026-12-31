@@ -1,0 +1,10 @@
+# Garmin developer signing key: never commit
+*.der
+*.pem
+developer_key*
+# Build output
+watch/bin/
+watch/gen/
+*.prg
+*.iq
+.DS_Store
