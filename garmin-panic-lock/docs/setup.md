@@ -4,7 +4,10 @@ Steps marked **(check)** are not confirmed for this hardware or iOS build.
 
 ## 1. Install the Garmin tools (Mac or Windows, once)
 
-1. Install Java 17 or later, for example `brew install --cask temurin`.
+1. Install Java 17 or later:
+   - Windows: `winget install EclipseAdoptium.Temurin.21.JDK`, then open a new
+     PowerShell window
+   - Mac: `brew install --cask temurin`
 2. Install the [Connect IQ SDK Manager](https://developer.garmin.com/connect-iq/sdk/)
    and sign in with your Garmin account.
 3. On the **SDK** tab, download the latest SDK and make it current. The code was
@@ -17,13 +20,35 @@ Steps marked **(check)** are not confirmed for this hardware or iOS build.
 
 Keep it outside the repository. Updates must be signed with the same key.
 
+Windows (PowerShell, using the OpenSSL that comes with Git for Windows):
+
+```powershell
+$ssl = "C:\Program Files\Git\usr\bin\openssl.exe"
+mkdir "$HOME\garmin-key" -Force; cd "$HOME\garmin-key"
+& $ssl genrsa -out developer_key.pem 4096
+& $ssl pkcs8 -topk8 -inform PEM -outform DER -in developer_key.pem -out developer_key.der -nocrypt
+```
+
+Mac:
+
 ```bash
 mkdir -p ~/garmin-key && cd ~/garmin-key
 openssl genrsa -out developer_key.pem 4096
 openssl pkcs8 -topk8 -inform PEM -outform DER -in developer_key.pem -out developer_key.der -nocrypt
 ```
 
-## 3. Build (macOS)
+## 3. Build
+
+Windows (PowerShell, from the folder that holds `garmin-panic-lock`):
+
+```powershell
+cd garmin-panic-lock\watch
+$sdk = (Get-Content "$env:APPDATA\Garmin\ConnectIQ\current-sdk.cfg" -Raw).Trim()
+mkdir bin -Force
+& (Join-Path $sdk "bin\monkeyc.bat") -d fr265 -f monkey.jungle -o bin\PanicLock.prg -y "$HOME\garmin-key\developer_key.der" -w -r
+```
+
+Mac:
 
 ```bash
 cd garmin-panic-lock/watch
